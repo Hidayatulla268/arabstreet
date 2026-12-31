@@ -324,3 +324,72 @@ export async function dbPullAll(client: SupabaseClient) {
     error: firstError ? firstError.message : null,
   };
 }
+
+/**
+ * Ultra-fast lightweight delta poll for live background order alerts.
+ * Skips the heavy menu_items (base64 photos) & site_settings tables.
+ */
+export async function dbPullLiveDelta(client: SupabaseClient) {
+  const [ordersRes, reservationsRes, customersRes] = await Promise.all([
+    client.from('orders').select('*').order('created_at', { ascending: false }).limit(80),
+    client.from('reservations').select('*').order('created_at', { ascending: false }).limit(60),
+    client.from('customers').select('*').order('last_seen_at', { ascending: false }).limit(120),
+  ]);
+  const orders: StoreOrder[] = (ordersRes.data || []).map((row) => ({
+    orderId: String(row.order_id),
+    createdAtIso: String(row.created_at),
+    placedAt: String(row.placed_at),
+    mode: row.mode,
+    status: row.status,
+    paymentStatus: row.payment_status,
+    paymentMethod: row.payment_method,
+    transactionRef: String(row.transaction_ref || ''),
+    customerName: String(row.customer_name),
+    customerPhone: String(row.customer_phone),
+    addressOrTable: String(row.address_or_table || ''),
+    spiceLevel: row.spice_level || 'Medium',
+    notes: String(row.notes || ''),
+    items: Array.isArray(row.items) ? row.items : [],
+    subtotal: Number(row.subtotal || 0),
+    discount: Number(row.discount || 0),
+    promoCode: row.promo_code || null,
+    serviceCharge: Number(row.service_charge || 0),
+    deliveryFee: Number(row.delivery_fee || 0),
+    packagingFee: Number(row.packaging_fee || 0),
+    gst: Number(row.gst || 0),
+    total: Number(row.total || 0),
+    estimatedMinutes: Number(row.estimated_minutes || 30),
+  }));
+  const reservations: StoredReservation[] = (reservationsRes.data || []).map((row) => ({
+    refId: String(row.ref_id),
+    spaceName: String(row.space_name),
+    date: String(row.reservation_date),
+    timeSlot: String(row.time_slot),
+    guests: Number(row.guests || 4),
+    occasion: String(row.occasion || 'Family Dinner'),
+    name: String(row.customer_name),
+    phone: String(row.customer_phone),
+    requests: String(row.requests || ''),
+    status: row.status || 'confirmed',
+    createdAtIso: String(row.created_at),
+  }));
+  const customers: CustomerRecord[] = (customersRes.data || []).map((row) => ({
+    id: String(row.id),
+    phone: String(row.phone),
+    name: String(row.name),
+    email: String(row.email || ''),
+    lastAddress: String(row.last_address || ''),
+    totalOrders: Number(row.total_orders || 0),
+    totalSpent: Number(row.total_spent || 0),
+    totalReservations: Number(row.total_reservations || 0),
+    notes: String(row.notes || ''),
+    lastSeenAt: String(row.last_seen_at),
+    createdAt: String(row.created_at),
+  }));
+  return {
+    orders,
+    reservations,
+    customers,
+    error: (ordersRes.error || reservationsRes.error || customersRes.error)?.message || null,
+  };
+}

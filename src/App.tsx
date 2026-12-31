@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, ShoppingBag } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { Hero } from './components/Hero';
@@ -8,11 +8,14 @@ import { AmbianceSection } from './components/AmbianceSection';
 import { CartDrawer } from './components/CartDrawer';
 import { CheckoutModal } from './components/CheckoutModal';
 import { ReservationModal } from './components/ReservationModal';
-import { OwnerDashboard } from './components/OwnerDashboard';
 import { Footer } from './components/Footer';
 import { PageLoader } from './components/PageLoader';
 import { ScrollProgressBar } from './components/ScrollProgressBar';
 import { useStore } from './context/StoreContext';
+
+const OwnerDashboard = lazy(() =>
+  import('./components/OwnerDashboard').then((m) => ({ default: m.OwnerDashboard }))
+);
 import type { CategoryId, MenuItem, PriceVariant } from './data/menu';
 import type { CartItem, OrderMode, SpiceLevel } from './types/order';
 import type { StoreOrder } from './types/store';
@@ -293,8 +296,18 @@ export default function App() {
         onClose={() => setReservationOpen(false)}
       />
 
-      {/* Owner Management Console */}
-      <OwnerDashboard open={ownerOpen} onClose={() => setOwnerOpen(false)} />
+      {/* Owner Management Console (Lazy-loaded for instant storefront speed) */}
+      {ownerOpen && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#031E19]/90 backdrop-blur-md text-[#F0D58C] text-xs uppercase tracking-[0.26em]">
+              Opening Owner Console…
+            </div>
+          }
+        >
+          <OwnerDashboard open={ownerOpen} onClose={() => setOwnerOpen(false)} />
+        </Suspense>
+      )}
 
       {/* Floating Mobile / Quick Order Pill - Liquid Glass */}
       {cartCount > 0 && !cartOpen && !checkoutOpen && !ownerOpen && (

@@ -10,6 +10,7 @@ import {
   THEME_PRESETS,
 } from '../data/defaults';
 import {
+  dbPullLiveDelta,
   getSavedDbConfig,
   getSupabaseClient,
   isEnvConfigured,
@@ -577,26 +578,97 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       renderConfig,
     };
 
-    // 1. Initial sync immediately
+    // 1. Initial full sync immediately
     void pullRef.current(ctx, false);
 
-    // 2. Smart 5-second background polling (works on BOTH Supabase & Render PostgreSQL!)
-    const intervalId = window.setInterval(() => {
+    // 2. Fast 2.5s lightweight delta poll (orders/reservations/customers only — skips heavy menu photos!)
+    const fastTick = async () => {
+      if (document.visibilityState !== 'visible' || isPullingRef.current) return;
+      if (hasSupabase) {
+        const client = getSupabaseClient(dbConfig);
+        if (!client) return;
+        isPullingRef.current = true;
+        try {
+          const delta = await dbPullLiveDelta(client);
+          if (!delta.error) {
+            if (hasSyncedOnceRef.current) {
+              const brandNew = delta.orders.find((o) => !knownOrderIdsRef.current.has(o.orderId));
+              if (brandNew) {
+                setLatestIncomingOrder(brandNew);
+                playNewOrderChime();
+              }
+            }
+            for (const o of delta.orders) knownOrderIdsRef.current.add(o.orderId);
+            hasSyncedOnceRef.current = true;
+
+            if (delta.orders.length > 0) {
+              setOrders((prev) =>
+                prev.length === delta.orders.length &&
+                prev.every(
+                  (p, i) =>
+                    p.orderId === delta.orders[i]?.orderId &&
+                    p.status === delta.orders[i]?.status &&
+                    p.paymentStatus === delta.orders[i]?.paymentStatus
+                )
+                  ? prev
+                  : delta.orders
+              );
+            }
+            if (delta.reservations.length > 0) {
+              setReservations((prev) =>
+                prev.length === delta.reservations.length &&
+                prev.every(
+                  (p, i) =>
+                    p.refId === delta.reservations[i]?.refId &&
+                    p.status === delta.reservations[i]?.status
+                )
+                  ? prev
+                  : delta.reservations
+              );
+            }
+            const reconciled = reconcileCustomers(delta.customers, delta.orders, delta.reservations);
+            if (reconciled.length > 0) {
+              setCustomers((prev) =>
+                prev.length === reconciled.length && prev[0]?.lastSeenAt === reconciled[0]?.lastSeenAt
+                  ? prev
+                  : reconciled
+              );
+            }
+            setLastSyncedAt(
+              new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+            );
+          }
+        } catch {
+          /* ignore transient background tick error */
+        } finally {
+          isPullingRef.current = false;
+        }
+      } else {
+        void pullRef.current(ctx, true);
+      }
+    };
+
+    const fastIntervalId = window.setInterval(() => {
+      void fastTick();
+    }, 2500);
+
+    // 3. Occasional 30s full sync for menu/theme/billing changes
+    const fullIntervalId = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void pullRef.current(ctx, true);
       }
-    }, 5000);
+    }, 30000);
 
-    // 3. Instant refresh when switching back to this tab / waking phone
+    // 4. Instant refresh when switching back to this tab / waking phone
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
-        void pullRef.current(ctx, true);
+        void fastTick();
       }
     };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onVisible);
 
-    // 4. Instant Supabase Realtime push subscription (0ms latency when publication is enabled)
+    // 5. Instant Supabase Realtime push subscription (0ms latency when publication is enabled)
     let cleanupChannel: (() => void) | undefined;
     if (hasSupabase) {
       const client = getSupabaseClient(dbConfig);
@@ -606,17 +678,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           .on(
             'postgres_changes',
             { event: '*', schema: 'public', table: 'orders' },
-            () => void pullRef.current(ctx, true)
+            () => void fastTick()
           )
           .on(
             'postgres_changes',
             { event: '*', schema: 'public', table: 'reservations' },
-            () => void pullRef.current(ctx, true)
+            () => void fastTick()
           )
           .on(
             'postgres_changes',
             { event: '*', schema: 'public', table: 'customers' },
-            () => void pullRef.current(ctx, true)
+            () => void fastTick()
           )
           .on(
             'postgres_changes',
@@ -636,7 +708,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     return () => {
-      window.clearInterval(intervalId);
+      window.clearInterval(fastIntervalId);
+      window.clearInterval(fullIntervalId);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
       cleanupChannel?.();

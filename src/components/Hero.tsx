@@ -37,6 +37,8 @@ export const Hero: React.FC<HeroProps> = ({ onOpenReservation, onExploreCategory
         <img
           src="/images/hero-mandi.jpg"
           alt="Arab Street Royal Arabian Mandi Feast"
+          fetchPriority="high"
+          decoding="async"
           className="w-full h-full object-cover object-center brightness-[0.68] saturate-[1.12] transition-[filter] duration-75 will-change-transform"
           style={{
             transform: `scale(${bgScale}) translate3d(0, ${scrollY * 0.12}px, 0)`,

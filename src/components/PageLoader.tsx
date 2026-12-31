@@ -17,8 +17,8 @@ export const PageLoader: React.FC<PageLoaderProps> = ({
   const [gone, setGone] = useState(false);
 
   useEffect(() => {
-    const t1 = window.setTimeout(() => setFading(true), 680);
-    const t2 = window.setTimeout(() => setGone(true), 1250);
+    const t1 = window.setTimeout(() => setFading(true), 320);
+    const t2 = window.setTimeout(() => setGone(true), 680);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);

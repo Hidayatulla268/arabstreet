@@ -197,7 +197,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       };
       setProcessing(false);
       onPlaceOrder(order);
-    }, paymentMethod === 'cod' || paymentMethod === 'table' ? 400 : 1200);
+    }, paymentMethod === 'cod' || paymentMethod === 'table' ? 120 : 350);
   };
 
   return (
