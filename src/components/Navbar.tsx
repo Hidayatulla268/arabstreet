@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Calendar, Menu, Shield, ShoppingBag, X } from 'lucide-react';
 import { ArabStreetCrest } from './Ornaments';
 import { useStore } from '../context/StoreContext';
@@ -21,6 +21,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const { theme, formatPrice } = useStore();
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 36);
@@ -28,6 +29,26 @@ export const Navbar: React.FC<NavbarProps> = ({
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
+
+  // Dynamically measure exact fixed header height (ribbon + nav) so sticky menu bar NEVER hides behind it
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const syncOffset = () => {
+      document.documentElement.style.setProperty(
+        '--header-offset',
+        `${Math.ceil(el.getBoundingClientRect().height)}px`
+      );
+    };
+    syncOffset();
+    const ro = new ResizeObserver(syncOffset);
+    ro.observe(el);
+    window.addEventListener('resize', syncOffset);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', syncOffset);
+    };
+  }, [theme.showAnnouncement, theme.announcementText]);
 
   const navLinks = [
     { href: '#signatures', label: 'Signature Feasts' },
@@ -38,13 +59,14 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header
+      ref={headerRef}
       className={`fixed top-0 inset-x-0 z-40 transition-all duration-500 ${
         scrolled
-          ? 'liquid-glass-nav border-b border-[#D4AF5A]/30'
-          : 'bg-gradient-to-b from-[#031E19]/85 via-[#031E19]/40 to-transparent border-b border-transparent'
+          ? 'liquid-glass-nav border-b border-[#D4AF5A]/35'
+          : 'bg-gradient-to-b from-[#031E19]/88 via-[#031E19]/45 to-transparent border-b border-transparent'
       }`}
       style={{
-        backgroundColor: scrolled ? `${theme.bgDeep}B8` : undefined,
+        backgroundColor: scrolled ? `${theme.bgDeep}DE` : undefined,
       }}
     >
       {theme.showAnnouncement && theme.announcementText && (

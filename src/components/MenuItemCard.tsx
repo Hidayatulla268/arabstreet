@@ -36,10 +36,10 @@ export const MenuItemCard: React.FC<MenuItemCardProps> = ({
   return (
     <div
       id={`dish-${item.id}`}
-      className={`group relative rounded-2xl overflow-hidden transition-all duration-300 flex flex-col justify-between border ${
+      className={`group relative rounded-2xl overflow-hidden transition-all duration-300 ease-out flex flex-col justify-between border floating-card ${
         highlighted
-          ? 'bg-[#FFFDF7] border-[#C89F45] ring-2 ring-[#D4AF5A]/60 shadow-[0_14px_38px_rgba(200,159,69,0.28)]'
-          : 'bg-[#FFFDF8] border-[#DFD2B5] hover:border-[#C2973D] hover:shadow-[0_14px_34px_rgba(6,53,44,0.14)]'
+          ? 'bg-[#FFFDF7] border-[#C89F45] ring-2 ring-[#D4AF5A]/60 shadow-[0_18px_44px_rgba(200,159,69,0.3)] -translate-y-1'
+          : 'bg-[#FFFDF8] border-[#DFD2B5] hover:border-[#C2973D] hover:-translate-y-1.5 hover:shadow-[0_22px_48px_rgba(6,53,44,0.18)]'
       }`}
     >
       {/* Real Food Photo Banner */}

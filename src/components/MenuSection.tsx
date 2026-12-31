@@ -254,40 +254,45 @@ export const MenuSection: React.FC<MenuSectionProps> = ({
           </div>
         </div>
 
-        {/* Sticky Horizontal Category Navigation - Frosted Liquid Glass */}
-        <div className="sticky top-20 z-30 -mx-4 px-4 sm:mx-0 sm:px-0 py-3 mb-10 liquid-glass-light border-y border-[#DFD2B5]/80">
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-            <button
-              type="button"
-              onClick={() => onCategoryChange('all')}
-              className={`shrink-0 px-4 py-2 rounded-full text-xs font-semibold tracking-wide transition-all border cursor-pointer ${
-                activeCategory === 'all'
-                  ? 'bg-[#06352C] text-[#F0D58C] border-[#06352C] shadow-md'
-                  : 'bg-[#FFFDF8] text-[#06352C] border-[#D8C9A8] hover:border-[#C2973D]'
-              }`}
-            >
-              All ({categoryCounts.all})
-            </button>
-            {CATEGORIES.map((cat) => {
-              const active = activeCategory === cat.id;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => onCategoryChange(cat.id)}
-                  className={`shrink-0 px-4 py-2 rounded-full text-xs font-semibold tracking-wide transition-all border cursor-pointer ${
-                    active
-                      ? 'bg-[#06352C] text-[#F0D58C] border-[#06352C] shadow-md'
-                      : 'bg-[#FFFDF8] text-[#06352C] border-[#D8C9A8] hover:border-[#C2973D]'
-                  }`}
-                >
-                  {cat.shortName}{' '}
-                  <span className={active ? 'text-[#D4AF5A]' : 'text-[#8C7A5B]'}>
-                    ({categoryCounts[cat.id] || 0})
-                  </span>
-                </button>
-              );
-            })}
+        {/* Floating Liquid Glass Category Dock — sits cleanly below fixed navbar + ribbon */}
+        <div
+          className="sticky z-30 mb-10 pointer-events-none"
+          style={{ top: 'calc(var(--header-offset, 112px) + 10px)' }}
+        >
+          <div className="pointer-events-auto rounded-2xl sm:rounded-full px-2.5 sm:px-3 py-2.5 liquid-glass-light floating-dock border border-[#C89F45]/45 shadow-[0_18px_42px_rgba(6,53,44,0.18)]">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+              <button
+                type="button"
+                onClick={() => onCategoryChange('all')}
+                className={`shrink-0 px-4 py-2 rounded-full text-xs font-semibold tracking-wide transition-all duration-300 border cursor-pointer hover:-translate-y-0.5 ${
+                  activeCategory === 'all'
+                    ? 'bg-[#06352C] text-[#F0D58C] border-[#D4AF5A]/60 shadow-[0_6px_18px_rgba(6,53,44,0.28)]'
+                    : 'bg-white/80 text-[#06352C] border-[#D8C9A8] hover:border-[#C2973D] hover:bg-white'
+                }`}
+              >
+                All ({categoryCounts.all})
+              </button>
+              {CATEGORIES.map((cat) => {
+                const active = activeCategory === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => onCategoryChange(cat.id)}
+                    className={`shrink-0 px-4 py-2 rounded-full text-xs font-semibold tracking-wide transition-all duration-300 border cursor-pointer hover:-translate-y-0.5 ${
+                      active
+                        ? 'bg-[#06352C] text-[#F0D58C] border-[#D4AF5A]/60 shadow-[0_6px_18px_rgba(6,53,44,0.28)]'
+                        : 'bg-white/80 text-[#06352C] border-[#D8C9A8] hover:border-[#C2973D] hover:bg-white'
+                    }`}
+                  >
+                    {cat.shortName}{' '}
+                    <span className={active ? 'text-[#D4AF5A]' : 'text-[#8C7A5B]'}>
+                      ({categoryCounts[cat.id] || 0})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
@@ -314,7 +319,7 @@ export const MenuSection: React.FC<MenuSectionProps> = ({
               const showSubHeaders = subCats.length > 1 || (subCats.length === 1 && subCats[0] !== '');
 
               return (
-                <div key={meta.id} id={`cat-${meta.id}`} className="scroll-mt-36">
+                <div key={meta.id} id={`cat-${meta.id}`} className="scroll-mt-48">
                   {/* Category Header Banner with photography */}
                   <div className="relative rounded-3xl overflow-hidden mb-8 border border-[#C89F45]/45 shadow-[0_14px_38px_rgba(6,53,44,0.16)] bg-[#06352C]">
                     <div className="absolute inset-0">
