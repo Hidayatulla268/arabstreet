@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Building2,
@@ -96,6 +96,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState('');
   const [progressStep, setProgressStep] = useState(0);
+  const modalRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!availableMethods.some((m) => m.id === paymentMethod) && availableMethods[0]) {
@@ -105,6 +106,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   useEffect(() => {
     if (!activeOrder) return;
+    // Scroll confirmation modal cleanly to top so mobile users immediately see Order Completed!
+    modalRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     setProgressStep(0);
     const t1 = window.setTimeout(() => setProgressStep(1), 2200);
     const t2 = window.setTimeout(() => setProgressStep(2), 5200);
@@ -205,8 +208,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       />
 
       <div
-        className="relative z-10 w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl border border-[#D4AF5A]/45 shadow-[0_30px_90px_rgba(0,0,0,0.75)] text-[#F8F2E4]"
-        style={{ backgroundColor: theme.bgPrimary }}
+        ref={modalRef}
+        className="relative z-10 w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl liquid-glass border border-[#D4AF5A]/50 shadow-[0_30px_90px_rgba(0,0,0,0.75)] text-[#F8F2E4]"
+        style={{ backgroundColor: `${theme.bgPrimary}D9` }}
       >
         <button
           onClick={onClose}
@@ -288,12 +292,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               </button>
               <button
                 onClick={onStartNewOrder}
-                className="px-7 py-3 rounded-full text-[#031E19] font-bold text-xs tracking-[0.14em] uppercase cursor-pointer"
+                className="px-7 py-3 rounded-full text-[#031E19] font-bold text-xs tracking-[0.14em] uppercase cursor-pointer shadow-lg"
                 style={{
                   background: `linear-gradient(90deg, ${theme.accent}, ${theme.accentBright})`,
                 }}
               >
-                Place Another Order
+                Done · Back to Menu
               </button>
             </div>
           </div>

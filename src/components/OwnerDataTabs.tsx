@@ -33,6 +33,7 @@ export const CustomersTab: React.FC<TabSharedProps> = ({ flash }) => {
   const {
     customers,
     orders,
+    reservations,
     theme,
     formatPrice,
     updateCustomerNote,
@@ -42,21 +43,95 @@ export const CustomersTab: React.FC<TabSharedProps> = ({ flash }) => {
   const [editingNotePhone, setEditingNotePhone] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
 
+  // Always derive & merge customers from orders + reservations so no past customer is ever missing
+  const mergedCustomers = useMemo(() => {
+    const norm = (raw: string) => {
+      const digits = raw.replace(/\D/g, '');
+      return digits.length >= 8 ? digits.slice(-10) : raw.replace(/\s+/g, '').toLowerCase();
+    };
+    const map = new Map(customers.map((c) => [norm(c.phone), { ...c }]));
+
+    for (const o of orders) {
+      if (o.isSample || !o.customerPhone) continue;
+      const key = norm(o.customerPhone);
+      const guestOrders = orders.filter(
+        (x) => !x.isSample && x.status !== 'cancelled' && norm(x.customerPhone) === key
+      );
+      const totalSpent = guestOrders.reduce((s, x) => s + Number(x.total || 0), 0);
+      const existing = map.get(key);
+      if (existing) {
+        existing.totalOrders = Math.max(existing.totalOrders, guestOrders.length);
+        existing.totalSpent = Math.max(existing.totalSpent, totalSpent);
+        if (o.createdAtIso > existing.lastSeenAt) {
+          existing.lastSeenAt = o.createdAtIso;
+          existing.name = o.customerName || existing.name;
+          existing.lastAddress = o.addressOrTable || existing.lastAddress;
+        }
+        existing.isSample = false;
+      } else {
+        map.set(key, {
+          id: `cust-live-${key}`,
+          phone: o.customerPhone,
+          name: o.customerName,
+          email: '',
+          lastAddress: o.addressOrTable || '',
+          totalOrders: guestOrders.length,
+          totalSpent,
+          totalReservations: 0,
+          notes: '',
+          lastSeenAt: o.createdAtIso,
+          createdAt: o.createdAtIso,
+        });
+      }
+    }
+
+    for (const r of reservations) {
+      if (r.isSample || !r.phone) continue;
+      const key = norm(r.phone);
+      const count = reservations.filter(
+        (x) => !x.isSample && x.status !== 'cancelled' && norm(x.phone) === key
+      ).length;
+      const existing = map.get(key);
+      if (existing) {
+        existing.totalReservations = Math.max(existing.totalReservations, count);
+        existing.isSample = false;
+      } else {
+        map.set(key, {
+          id: `cust-res-${key}`,
+          phone: r.phone,
+          name: r.name,
+          email: '',
+          lastAddress: '',
+          totalOrders: 0,
+          totalSpent: 0,
+          totalReservations: count,
+          notes: '',
+          lastSeenAt: r.createdAtIso,
+          createdAt: r.createdAtIso,
+        });
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) =>
+      (b.lastSeenAt || '').localeCompare(a.lastSeenAt || '')
+    );
+  }, [customers, orders, reservations]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return customers.filter((c) => {
+    return mergedCustomers.filter((c) => {
       if (!q) return true;
       return `${c.name} ${c.phone} ${c.lastAddress} ${c.notes}`.toLowerCase().includes(q);
     });
-  }, [customers, search]);
+  }, [mergedCustomers, search]);
 
   const totalLifetime = useMemo(
-    () => customers.reduce((s, c) => s + c.totalSpent, 0),
-    [customers]
+    () => mergedCustomers.reduce((s, c) => s + c.totalSpent, 0),
+    [mergedCustomers]
   );
   const vipCount = useMemo(
-    () => customers.filter((c) => c.totalOrders >= 3 || c.totalSpent >= 2500).length,
-    [customers]
+    () => mergedCustomers.filter((c) => c.totalOrders >= 3 || c.totalSpent >= 2500).length,
+    [mergedCustomers]
   );
 
   const exportCsv = () => {
@@ -70,7 +145,7 @@ export const CustomersTab: React.FC<TabSharedProps> = ({ flash }) => {
       'Notes',
       'Last Seen',
     ];
-    const rows = customers.map((c) => [
+    const rows = mergedCustomers.map((c) => [
       `"${c.name}"`,
       `"${c.phone}"`,
       `"${c.lastAddress}"`,
@@ -126,7 +201,7 @@ export const CustomersTab: React.FC<TabSharedProps> = ({ flash }) => {
       {/* CRM Summary KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {[
-          { label: 'Total Customers', value: String(customers.length), sub: 'Saved profiles' },
+          { label: 'Total Customers', value: String(mergedCustomers.length), sub: 'Saved profiles (auto-synced)' },
           { label: 'VIP / Repeat Guests', value: String(vipCount), sub: '3+ orders or ≥ ₹2,500' },
           { label: 'Lifetime Customer Value', value: formatPrice(totalLifetime), sub: 'Combined spend' },
         ].map((k) => (

@@ -4,6 +4,7 @@ import { FEATURED_SHOWCASE } from '../data/restaurant';
 import { type MenuItem, type PriceVariant } from '../data/menu';
 import { useStore } from '../context/StoreContext';
 import { DiamondFlourish } from './Ornaments';
+import { ScrollReveal } from './ScrollReveal';
 
 interface SignatureShowcaseProps {
   onAddItem: (item: MenuItem, variant?: PriceVariant) => void;
@@ -44,10 +45,10 @@ export const SignatureShowcase: React.FC<SignatureShowcaseProps> = ({
             const matchedItem = menuItems.find((m) => m.id === card.itemId);
             const defaultVariant = matchedItem?.variants?.[matchedItem.variants.length - 1];
             return (
-              <article
-                key={card.id}
-                className="group relative rounded-3xl overflow-hidden bg-gradient-to-b from-[#0A463B] to-[#053028] border border-[#D4AF5A]/30 shadow-[0_24px_60px_rgba(0,0,0,0.45)] hover:border-[#F0D58C]/65 transition-all duration-500 flex flex-col"
-              >
+              <ScrollReveal key={card.id} delayMs={idx * 90}>
+                <article
+                  className="group relative rounded-3xl overflow-hidden liquid-glass border border-[#D4AF5A]/30 hover:border-[#F0D58C]/65 transition-all duration-500 flex flex-col h-full"
+                >
                 {/* Image with arch accent */}
                 <div className="relative aspect-[4/3] overflow-hidden">
                   <img
@@ -98,7 +99,8 @@ export const SignatureShowcase: React.FC<SignatureShowcaseProps> = ({
                     )}
                   </div>
                 </div>
-              </article>
+                </article>
+              </ScrollReveal>
             );
           })}
         </div>

@@ -90,7 +90,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
         className="absolute inset-0 bg-[#02120E]/82 backdrop-blur-md"
         onClick={resetAndClose}
       />
-      <div className="relative z-10 w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl bg-[#042A23] border border-[#D4AF5A]/45 shadow-[0_30px_90px_rgba(0,0,0,0.75)] text-[#F8F2E4]">
+      <div className="relative z-10 w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl liquid-glass bg-[#042A23]/80 border border-[#D4AF5A]/50 shadow-[0_30px_90px_rgba(0,0,0,0.75)] text-[#F8F2E4]">
         <button
           onClick={resetAndClose}
           className="absolute top-5 right-5 z-20 p-2 rounded-full border border-[#D4AF5A]/35 text-[#F0D58C] hover:bg-[#D4AF5A]/15 cursor-pointer"

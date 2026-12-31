@@ -289,14 +289,14 @@ export default function App() {
       {/* Owner Management Console */}
       <OwnerDashboard open={ownerOpen} onClose={() => setOwnerOpen(false)} />
 
-      {/* Floating Mobile / Quick Order Pill */}
+      {/* Floating Mobile / Quick Order Pill - Liquid Glass */}
       {cartCount > 0 && !cartOpen && !checkoutOpen && !ownerOpen && (
         <div className="no-print fixed bottom-5 inset-x-0 z-30 flex justify-center px-4 pointer-events-none">
           <button
             type="button"
             onClick={() => setCartOpen(true)}
-            className="pointer-events-auto inline-flex items-center gap-4 px-6 py-3.5 rounded-full backdrop-blur-xl border border-[#F0D58C]/65 text-[#F8F2E4] shadow-[0_14px_45px_rgba(0,0,0,0.65)] hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer"
-            style={{ backgroundColor: `${theme.bgDeep}F2` }}
+            className="pointer-events-auto inline-flex items-center gap-4 px-6 py-3.5 rounded-full liquid-pill border border-[#F0D58C]/65 text-[#F8F2E4] hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer"
+            style={{ backgroundColor: `${theme.bgDeep}B8` }}
           >
             <span
               className="inline-flex items-center justify-center w-8 h-8 rounded-full text-[#031E19]"

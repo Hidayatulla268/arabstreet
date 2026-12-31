@@ -144,8 +144,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         onClick={onClose}
       />
 
-      {/* Panel */}
-      <aside className="relative z-10 w-full max-w-md bg-[#042A23] text-[#F8F2E4] h-full shadow-[-20px_0_60px_rgba(0,0,0,0.6)] border-l border-[#D4AF5A]/35 flex flex-col">
+      {/* Panel - Liquid Glass */}
+      <aside
+        className="relative z-10 w-full max-w-md text-[#F8F2E4] h-full shadow-[-20px_0_60px_rgba(0,0,0,0.6)] border-l border-[#D4AF5A]/40 flex flex-col liquid-glass"
+        style={{ backgroundColor: `${theme.bgPrimary}CC` }}
+      >
         {/* Header */}
         <div className="px-6 py-5 border-b border-[#D4AF5A]/25 bg-[#031E19] flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">

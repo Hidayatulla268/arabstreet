@@ -129,8 +129,134 @@ function loadJson<T>(key: string, fallback: T): T {
   }
 }
 
-function normalizePhone(raw: string): string {
-  return raw.replace(/\s+/g, ' ').trim();
+function normalizePhoneKey(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  return digits.length >= 8 ? digits.slice(-10) : raw.replace(/\s+/g, '').toLowerCase();
+}
+
+function reconcileCustomers(
+  existingCustomers: CustomerRecord[],
+  ordersList: StoreOrder[],
+  reservationsList: StoredReservation[]
+): CustomerRecord[] {
+  const map = new Map<string, CustomerRecord>();
+
+  for (const c of existingCustomers) {
+    if (!c?.phone) continue;
+    map.set(normalizePhoneKey(c.phone), { ...c });
+  }
+
+  // Group real orders by normalized phone
+  const orderStats = new Map<
+    string,
+    { name: string; phone: string; address: string; count: number; spent: number; lastSeen: string }
+  >();
+  for (const o of ordersList) {
+    if (o.isSample || !o.customerPhone) continue;
+    const key = normalizePhoneKey(o.customerPhone);
+    const prev = orderStats.get(key);
+    if (!prev) {
+      orderStats.set(key, {
+        name: o.customerName,
+        phone: o.customerPhone,
+        address: o.addressOrTable,
+        count: o.status === 'cancelled' ? 0 : 1,
+        spent: o.status === 'cancelled' ? 0 : Number(o.total || 0),
+        lastSeen: o.createdAtIso,
+      });
+    } else {
+      if (o.status !== 'cancelled') {
+        prev.count += 1;
+        prev.spent += Number(o.total || 0);
+      }
+      if (o.createdAtIso > prev.lastSeen) {
+        prev.lastSeen = o.createdAtIso;
+        prev.name = o.customerName || prev.name;
+        prev.address = o.addressOrTable || prev.address;
+      }
+    }
+  }
+
+  // Group real reservations by normalized phone
+  const resStats = new Map<string, { name: string; phone: string; count: number; lastSeen: string }>();
+  for (const r of reservationsList) {
+    if (r.isSample || !r.phone) continue;
+    const key = normalizePhoneKey(r.phone);
+    const prev = resStats.get(key);
+    if (!prev) {
+      resStats.set(key, {
+        name: r.name,
+        phone: r.phone,
+        count: r.status === 'cancelled' ? 0 : 1,
+        lastSeen: r.createdAtIso,
+      });
+    } else {
+      if (r.status !== 'cancelled') prev.count += 1;
+      if (r.createdAtIso > prev.lastSeen) {
+        prev.lastSeen = r.createdAtIso;
+        prev.name = r.name || prev.name;
+      }
+    }
+  }
+
+  for (const [key, st] of orderStats.entries()) {
+    const existing = map.get(key);
+    if (existing) {
+      map.set(key, {
+        ...existing,
+        name: st.name || existing.name,
+        lastAddress: st.address || existing.lastAddress,
+        totalOrders: Math.max(existing.totalOrders, st.count),
+        totalSpent: Math.max(existing.totalSpent, st.spent),
+        lastSeenAt: st.lastSeen > existing.lastSeenAt ? st.lastSeen : existing.lastSeenAt,
+        isSample: false,
+      });
+    } else {
+      map.set(key, {
+        id: `cust-auto-${key}`,
+        phone: st.phone,
+        name: st.name,
+        email: '',
+        lastAddress: st.address || '',
+        totalOrders: st.count,
+        totalSpent: st.spent,
+        totalReservations: resStats.get(key)?.count || 0,
+        notes: '',
+        lastSeenAt: st.lastSeen,
+        createdAt: st.lastSeen,
+      });
+    }
+  }
+
+  for (const [key, rs] of resStats.entries()) {
+    const existing = map.get(key);
+    if (existing) {
+      map.set(key, {
+        ...existing,
+        totalReservations: Math.max(existing.totalReservations, rs.count),
+        lastSeenAt: rs.lastSeen > existing.lastSeenAt ? rs.lastSeen : existing.lastSeenAt,
+        isSample: false,
+      });
+    } else {
+      map.set(key, {
+        id: `cust-res-${key}`,
+        phone: rs.phone,
+        name: rs.name,
+        email: '',
+        lastAddress: '',
+        totalOrders: 0,
+        totalSpent: 0,
+        totalReservations: rs.count,
+        notes: '',
+        lastSeenAt: rs.lastSeen,
+        createdAt: rs.lastSeen,
+      });
+    }
+  }
+
+  return Array.from(map.values()).sort((a, b) =>
+    (b.lastSeenAt || '').localeCompare(a.lastSeenAt || '')
+  );
 }
 
 function playNewOrderChime() {
@@ -203,6 +329,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const knownOrderIdsRef = useRef<Set<string>>(new Set());
   const hasSyncedOnceRef = useRef(false);
   const isPullingRef = useRef(false);
+  const customersRef = useRef<CustomerRecord[]>(customers);
+  useEffect(() => {
+    customersRef.current = customers;
+  }, [customers]);
   const dismissIncomingOrder = useCallback(() => setLatestIncomingOrder(null), []);
 
   const backendCtx: ActiveBackendContext = {
@@ -340,17 +470,33 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             return res.orders;
           });
         }
-        if (res.customers.length > 0) {
-          setCustomers((prev) => {
-            if (JSON.stringify(prev) === JSON.stringify(res.customers)) return prev;
-            return res.customers;
-          });
-        }
         if (res.reservations.length > 0) {
           setReservations((prev) => {
             if (JSON.stringify(prev) === JSON.stringify(res.reservations)) return prev;
             return res.reservations;
           });
+        }
+        // Always reconcile customers from cloud customers + past orders + reservations
+        // so the directory NEVER gets stuck even for older orders missing a customer row!
+        const reconciledCustomers = reconcileCustomers(
+          res.customers,
+          res.orders,
+          res.reservations
+        );
+        if (reconciledCustomers.length > 0) {
+          setCustomers((prev) => {
+            if (JSON.stringify(prev) === JSON.stringify(reconciledCustomers)) return prev;
+            return reconciledCustomers;
+          });
+          // Backfill missing customers into the cloud DB once on initial sync
+          if (!silent) {
+            const existingKeys = new Set(res.customers.map((c) => normalizePhoneKey(c.phone)));
+            for (const c of reconciledCustomers) {
+              if (!c.isSample && !existingKeys.has(normalizePhoneKey(c.phone))) {
+                void unifiedUpsertCustomer(ctx, c);
+              }
+            }
+          }
         }
         if (res.menuOverrides.length > 0) {
           setMenuItems((prev) => {
@@ -633,7 +779,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [billing.currencySymbol]
   );
 
-  // Upsert customer record helper (shared by Orders & Reservations)
+  // Upsert customer record synchronously using customersRef so cloud DB always receives a real row
   const upsertCustomerLocally = useCallback(
     (payload: {
       phone: string;
@@ -642,15 +788,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       addOrderTotal?: number;
       addReservation?: boolean;
     }): CustomerRecord => {
-      const normalized = normalizePhone(payload.phone);
+      const displayPhone = payload.phone.replace(/\s+/g, ' ').trim();
+      const key = normalizePhoneKey(displayPhone);
       const nowIso = new Date().toISOString();
-      let resulting!: CustomerRecord;
+      const prev = customersRef.current;
+      const existing = prev.find((c) => normalizePhoneKey(c.phone) === key);
 
-      setCustomers((prev) => {
-        const existing = prev.find((c) => normalizePhone(c.phone) === normalized);
-        if (existing) {
-          resulting = {
+      const resulting: CustomerRecord = existing
+        ? {
             ...existing,
+            phone: displayPhone || existing.phone,
             name: payload.name || existing.name,
             lastAddress: payload.address || existing.lastAddress,
             totalOrders: existing.totalOrders + (payload.addOrderTotal !== undefined ? 1 : 0),
@@ -658,25 +805,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             totalReservations: existing.totalReservations + (payload.addReservation ? 1 : 0),
             lastSeenAt: nowIso,
             isSample: false,
+          }
+        : {
+            id: `cust-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+            phone: displayPhone,
+            name: payload.name,
+            email: '',
+            lastAddress: payload.address || '',
+            totalOrders: payload.addOrderTotal !== undefined ? 1 : 0,
+            totalSpent: payload.addOrderTotal ?? 0,
+            totalReservations: payload.addReservation ? 1 : 0,
+            notes: '',
+            lastSeenAt: nowIso,
+            createdAt: nowIso,
           };
-          return [resulting, ...prev.filter((c) => normalizePhone(c.phone) !== normalized)];
-        }
-        resulting = {
-          id: `cust-${Date.now()}-${Math.floor(Math.random() * 999)}`,
-          phone: normalized,
-          name: payload.name,
-          email: '',
-          lastAddress: payload.address || '',
-          totalOrders: payload.addOrderTotal !== undefined ? 1 : 0,
-          totalSpent: payload.addOrderTotal ?? 0,
-          totalReservations: payload.addReservation ? 1 : 0,
-          notes: '',
-          lastSeenAt: nowIso,
-          createdAt: nowIso,
-        };
-        return [resulting, ...prev];
-      });
 
+      const nextList = [
+        resulting,
+        ...prev.filter((c) => normalizePhoneKey(c.phone) !== key),
+      ];
+      customersRef.current = nextList;
+      setCustomers(nextList);
       return resulting;
     },
     []
@@ -779,13 +928,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // ---- Customer CRM actions ----
   const updateCustomerNote = useCallback(
     (phone: string, notes: string) => {
-      const normalized = normalizePhone(phone);
-      setCustomers((prev) => {
-        const next = prev.map((c) => (normalizePhone(c.phone) === normalized ? { ...c, notes } : c));
-        const updated = next.find((c) => normalizePhone(c.phone) === normalized);
-        if (updated) void unifiedUpsertCustomer(backendCtx, updated);
-        return next;
-      });
+      const key = normalizePhoneKey(phone);
+      const next = customersRef.current.map((c) =>
+        normalizePhoneKey(c.phone) === key ? { ...c, notes } : c
+      );
+      customersRef.current = next;
+      setCustomers(next);
+      const updated = next.find((c) => normalizePhoneKey(c.phone) === key);
+      if (updated) void unifiedUpsertCustomer(backendCtx, updated);
     },
     [dbProvider, dbConfig, renderConfig]
   );

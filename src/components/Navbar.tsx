@@ -40,11 +40,11 @@ export const Navbar: React.FC<NavbarProps> = ({
     <header
       className={`fixed top-0 inset-x-0 z-40 transition-all duration-500 ${
         scrolled
-          ? 'bg-[#031E19]/92 backdrop-blur-xl border-b border-[#D4AF5A]/25 shadow-[0_12px_40px_rgba(0,0,0,0.45)]'
-          : 'bg-gradient-to-b from-[#031E19]/90 via-[#031E19]/50 to-transparent border-b border-transparent'
+          ? 'liquid-glass-nav border-b border-[#D4AF5A]/30'
+          : 'bg-gradient-to-b from-[#031E19]/85 via-[#031E19]/40 to-transparent border-b border-transparent'
       }`}
       style={{
-        backgroundColor: scrolled ? `${theme.bgDeep}EB` : undefined,
+        backgroundColor: scrolled ? `${theme.bgDeep}B8` : undefined,
       }}
     >
       {theme.showAnnouncement && theme.announcementText && (

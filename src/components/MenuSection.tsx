@@ -134,8 +134,8 @@ export const MenuSection: React.FC<MenuSectionProps> = ({
           </p>
         </div>
 
-        {/* Controls Bar */}
-        <div className="rounded-3xl bg-[#FFFDF7] border border-[#DFD2B5] shadow-[0_14px_40px_rgba(6,53,44,0.08)] p-4 sm:p-5 mb-6 space-y-4">
+        {/* Controls Bar - Liquid Glass */}
+        <div className="rounded-3xl liquid-glass-light border border-[#DFD2B5]/80 p-4 sm:p-5 mb-6 space-y-4">
           <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center">
             {/* Search */}
             <div className="relative flex-1">
@@ -254,8 +254,8 @@ export const MenuSection: React.FC<MenuSectionProps> = ({
           </div>
         </div>
 
-        {/* Sticky Horizontal Category Navigation */}
-        <div className="sticky top-20 z-30 -mx-4 px-4 sm:mx-0 sm:px-0 py-3 mb-10 bg-[#F8F2E4]/95 backdrop-blur-md border-y border-[#DFD2B5]">
+        {/* Sticky Horizontal Category Navigation - Frosted Liquid Glass */}
+        <div className="sticky top-20 z-30 -mx-4 px-4 sm:mx-0 sm:px-0 py-3 mb-10 liquid-glass-light border-y border-[#DFD2B5]/80">
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
             <button
               type="button"

@@ -904,12 +904,26 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
                             </select>
                           </div>
 
-                          <button
-                            onClick={() => setPreviewOrder(order)}
-                            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full border border-white/20 hover:bg-white/10 text-xs font-semibold cursor-pointer"
-                          >
-                            <Printer className="w-3.5 h-3.5" /> View / Print Bill
-                          </button>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {order.status !== 'completed' && order.status !== 'cancelled' && (
+                              <button
+                                onClick={() => {
+                                  updateOrderStatus(order.orderId, 'completed');
+                                  updateOrderPaymentStatus(order.orderId, 'paid');
+                                  flash(`Order ${order.orderId} marked Completed & Paid!`);
+                                }}
+                                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/50 text-emerald-200 text-xs font-bold cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" /> Complete
+                              </button>
+                            )}
+                            <button
+                              onClick={() => setPreviewOrder(order)}
+                              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full border border-white/20 hover:bg-white/10 text-xs font-semibold cursor-pointer"
+                            >
+                              <Printer className="w-3.5 h-3.5" /> View / Print Bill
+                            </button>
+                          </div>
                         </div>
                       </div>
                     ))}

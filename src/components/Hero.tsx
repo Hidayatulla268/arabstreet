@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowDown, Calendar, Sparkles, UtensilsCrossed } from 'lucide-react';
 import { HERO_STATS } from '../data/restaurant';
 import { useStore } from '../context/StoreContext';
@@ -11,18 +11,37 @@ interface HeroProps {
 
 export const Hero: React.FC<HeroProps> = ({ onOpenReservation, onExploreCategory }) => {
   const { theme } = useStore();
+  const [scrollY, setScrollY] = useState(0);
+
+  useEffect(() => {
+    const onScroll = () => {
+      setScrollY(Math.min(window.scrollY, 800));
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const blurPx = Math.min(14, (scrollY / 650) * 14);
+  const bgScale = 1.03 + (scrollY / 800) * 0.08;
+  const contentOpacity = Math.max(0.18, 1 - scrollY / 720);
+  const contentTranslate = scrollY * 0.16;
+
   return (
     <section
       id="top"
       className="relative min-h-[100svh] flex flex-col justify-between overflow-hidden"
       style={{ backgroundColor: theme.bgDeep }}
     >
-      {/* Full-bleed luxury food backdrop */}
-      <div className="absolute inset-0">
+      {/* Full-bleed luxury food backdrop with live scroll blur & parallax */}
+      <div className="absolute inset-0 overflow-hidden">
         <img
           src="/images/hero-mandi.jpg"
           alt="Arab Street Royal Arabian Mandi Feast"
-          className="w-full h-full object-cover object-center scale-[1.03] brightness-[0.68] saturate-[1.12]"
+          className="w-full h-full object-cover object-center brightness-[0.68] saturate-[1.12] transition-[filter] duration-75 will-change-transform"
+          style={{
+            transform: `scale(${bgScale}) translate3d(0, ${scrollY * 0.12}px, 0)`,
+            filter: `blur(${blurPx.toFixed(1)}px) brightness(0.68) saturate(1.12)`,
+          }}
         />
         <div className="absolute inset-0 bg-gradient-to-b from-[#031E19]/85 via-[#042A23]/55 to-[#031E19]" />
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(212,175,90,0.14)_0%,transparent_58%)]" />
@@ -41,9 +60,15 @@ export const Hero: React.FC<HeroProps> = ({ onOpenReservation, onExploreCategory
         </div>
       </div>
 
-      {/* Center Content */}
-      <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 pt-32 pb-12 text-center flex-1 flex flex-col justify-center">
-        <div className="inline-flex items-center gap-2 self-center px-5 py-1.5 rounded-full border border-[#D4AF5A]/45 bg-[#031E19]/65 backdrop-blur-md text-[#F0D58C] text-[11px] font-medium tracking-[0.26em] uppercase mb-7 shadow-[0_0_24px_rgba(212,175,90,0.18)]">
+      {/* Center Content with subtle parallax fade on scroll */}
+      <div
+        className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 pt-32 pb-12 text-center flex-1 flex flex-col justify-center will-change-transform"
+        style={{
+          opacity: contentOpacity,
+          transform: `translate3d(0, ${contentTranslate}px, 0)`,
+        }}
+      >
+        <div className="inline-flex items-center gap-2 self-center px-5 py-1.5 rounded-full border border-[#D4AF5A]/45 liquid-pill bg-[#031E19]/50 text-[#F0D58C] text-[11px] font-medium tracking-[0.26em] uppercase mb-7 shadow-[0_0_24px_rgba(212,175,90,0.18)]">
           <Sparkles className="w-3.5 h-3.5" />
           <span>{theme.hours}</span>
         </div>
@@ -107,8 +132,8 @@ export const Hero: React.FC<HeroProps> = ({ onOpenReservation, onExploreCategory
         </div>
       </div>
 
-      {/* Bottom Luxury Stats Ribbon */}
-      <div className="relative z-10 border-t border-[#D4AF5A]/25 bg-[#031E19]/80 backdrop-blur-md">
+      {/* Bottom Liquid Glass Stats Ribbon */}
+      <div className="relative z-10 border-t border-[#D4AF5A]/25 liquid-glass bg-[#031E19]/65">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
           {HERO_STATS.map((stat) => (
             <div key={stat.label} className="space-y-0.5">
