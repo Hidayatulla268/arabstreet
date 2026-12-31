@@ -55,7 +55,7 @@ export const AmbianceSection: React.FC<AmbianceSectionProps> = ({ onOpenReservat
               Dine Beneath Glowing Brass Lanterns
             </h2>
             <p className="font-editorial italic text-2xl text-[#F0D58C]/90">
-              “A table meant for generations to gather, break bread, and share a royal brass platter together.”
+              {theme.content.ambianceQuote}
             </p>
             <p className="text-sm sm:text-base text-[#E9DFC8]/80 leading-relaxed">
               Every detail at <span className="text-[#F0D58C] font-medium">Arab Street — The Family Restaurant</span> evokes
@@ -118,7 +118,7 @@ export const AmbianceSection: React.FC<AmbianceSectionProps> = ({ onOpenReservat
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {RESTAURANT_CONFIG.seatingSpaces.map((space, idx) => (
+            {(theme.seatingSpaces?.length ? theme.seatingSpaces : RESTAURANT_CONFIG.seatingSpaces).map((space, idx) => (
               <ScrollReveal key={space.id} delayMs={idx * 75}>
               <div
                 className="h-full rounded-2xl p-6 liquid-glass border border-[#D4AF5A]/25 hover:border-[#F0D58C]/60 hover:-translate-y-1.5 transition-all duration-300 flex flex-col justify-between"

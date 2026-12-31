@@ -70,6 +70,13 @@ export const Hero: React.FC<HeroProps> = ({ onOpenReservation, onExploreCategory
           transform: `translate3d(0, ${contentTranslate}px, 0)`,
         }}
       >
+        {theme.festivalGreeting && (
+          <div className="animate-hero-rise inline-flex items-center gap-2 self-center px-5 py-1.5 rounded-full bg-[#D4AF5A]/22 border border-[#F0D58C]/65 text-[#F0D58C] text-[11px] font-bold tracking-[0.18em] uppercase mb-3 shadow-md">
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>{theme.festivalGreeting}</span>
+          </div>
+        )}
+
         <div
           className="animate-hero-rise inline-flex items-center gap-2 self-center px-5 py-1.5 rounded-full border border-[#D4AF5A]/45 liquid-pill bg-[#031E19]/50 text-[#F0D58C] text-[11px] font-medium tracking-[0.26em] uppercase mb-7 shadow-[0_0_24px_rgba(212,175,90,0.18)]"
           style={{ animationDelay: '0.55s' }}
@@ -82,7 +89,7 @@ export const Hero: React.FC<HeroProps> = ({ onOpenReservation, onExploreCategory
           className="animate-hero-rise font-editorial italic text-xl sm:text-2xl text-[#E9DFC8] tracking-wide mb-2"
           style={{ animationDelay: '0.68s' }}
         >
-          Welcome to the Royal House of Hospitality
+          {theme.content.heroEyebrow}
         </p>
 
         <h1
@@ -107,10 +114,7 @@ export const Hero: React.FC<HeroProps> = ({ onOpenReservation, onExploreCategory
           className="animate-hero-rise max-w-2xl mx-auto text-sm sm:text-base md:text-lg text-[#E9DFC8]/90 leading-relaxed font-light"
           style={{ animationDelay: '1.08s' }}
         >
-          Where slow-roasted Yemeni <span className="text-[#F0D58C] font-medium">Mandi platters</span>,
-          blazing clay-oven <span className="text-[#F0D58C] font-medium">Tandoor kebabs</span>, saffron-sealed{' '}
-          <span className="text-[#F0D58C] font-medium">Dum Biryanis</span>, and grand family{' '}
-          <span className="text-[#F0D58C] font-medium">Special Thalis</span> come together beneath warm brass lanterns.
+          {theme.content.heroDescription}
         </p>
 
         {/* Primary CTAs */}
@@ -123,7 +127,7 @@ export const Hero: React.FC<HeroProps> = ({ onOpenReservation, onExploreCategory
             className="inline-flex items-center gap-2.5 px-8 py-4 rounded-full bg-gradient-to-r from-[#C2973D] via-[#F0D58C] to-[#C2973D] text-[#031E19] font-bold text-xs sm:text-sm tracking-[0.16em] uppercase shadow-[0_12px_36px_rgba(212,175,90,0.38)] hover:brightness-110 hover:-translate-y-0.5 transition-all"
           >
             <UtensilsCrossed className="w-4 h-4" />
-            <span>Explore Menu &amp; Order</span>
+            <span>{theme.content.heroPrimaryBtn}</span>
           </a>
 
           <button
@@ -131,7 +135,7 @@ export const Hero: React.FC<HeroProps> = ({ onOpenReservation, onExploreCategory
             className="inline-flex items-center gap-2.5 px-8 py-4 rounded-full border border-[#D4AF5A]/65 bg-[#042A23]/60 backdrop-blur-md text-[#F8F2E4] hover:bg-[#D4AF5A]/15 hover:border-[#F0D58C] font-semibold text-xs sm:text-sm tracking-[0.16em] uppercase transition-all cursor-pointer"
           >
             <Calendar className="w-4 h-4 text-[#F0D58C]" />
-            <span>Reserve a Majlis Table</span>
+            <span>{theme.content.heroSecondaryBtn}</span>
           </button>
         </div>
 

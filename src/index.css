@@ -389,6 +389,64 @@ html[data-btn-shape="sharp"] input.rounded-full {
   border-radius: 4px !important;
 }
 
+/* ==================== CARD STYLE & RADIUS CMS MODES ==================== */
+html[data-card-radius="sharp"] .floating-card {
+  border-radius: 8px !important;
+}
+html[data-card-radius="balanced"] .floating-card {
+  border-radius: 16px !important;
+}
+html[data-card-radius="plush"] .floating-card {
+  border-radius: 26px !important;
+}
+
+html[data-card-style="glass"] .floating-card {
+  background: linear-gradient(155deg, rgba(255, 253, 248, 0.78) 0%, rgba(248, 242, 228, 0.6) 100%) !important;
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 16px 38px rgba(6, 53, 44, 0.14) !important;
+}
+
+html[data-card-style="flat"] .floating-card {
+  box-shadow: none !important;
+  background: #fffdf8 !important;
+  border-color: #dfd2b5 !important;
+}
+
+html[data-card-style="royal-frame"] .floating-card {
+  border: 2px solid var(--theme-accent) !important;
+  outline: 1px solid rgba(212, 175, 90, 0.35);
+  outline-offset: -5px;
+  box-shadow: 0 18px 42px rgba(6, 53, 44, 0.16) !important;
+}
+
+/* ==================== FESTIVAL AMBIENT PARTICLE DRIFT ==================== */
+@keyframes festival-fall {
+  0% {
+    transform: translateY(-10vh) rotate(0deg);
+    opacity: 0;
+  }
+  12% { opacity: 0.7; }
+  88% { opacity: 0.55; }
+  100% {
+    transform: translateY(105vh) rotate(320deg);
+    opacity: 0;
+  }
+}
+
+.festival-particle {
+  animation-name: festival-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  text-shadow: 0 0 10px currentColor;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .festival-particle {
+    display: none !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .scroll-reveal {
     opacity: 1;

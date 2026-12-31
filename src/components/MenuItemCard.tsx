@@ -20,7 +20,7 @@ export const MenuItemCard: React.FC<MenuItemCardProps> = ({
   onAdd,
   onUpdateQty,
 }) => {
-  const { formatPrice } = useStore();
+  const { formatPrice, theme } = useStore();
   const soldOut = item.inStock === false;
   const [selectedVariantId, setSelectedVariantId] = useState<string | undefined>(
     item.variants?.[0]?.id
@@ -195,7 +195,7 @@ export const MenuItemCard: React.FC<MenuItemCardProps> = ({
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#06352C] text-[#F0D58C] hover:bg-[#0B4D40] border border-[#C89F45]/40 text-xs font-semibold tracking-[0.1em] uppercase shadow-sm active:scale-[0.97] transition-all cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Add</span>
+              <span>{theme.content.addToCartBtn}</span>
             </button>
           ) : (
             <div className="inline-flex items-center rounded-full bg-[#06352C] text-[#F0D58C] border border-[#D4AF5A]/60 overflow-hidden shadow-sm">

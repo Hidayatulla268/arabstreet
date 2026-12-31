@@ -29,14 +29,14 @@ export const SignatureShowcase: React.FC<SignatureShowcaseProps> = ({
         <div className="text-center max-w-2xl mx-auto mb-16">
           <div className="inline-flex items-center gap-2 text-[#D4AF5A] text-xs font-medium tracking-[0.26em] uppercase mb-3">
             <Crown className="w-4 h-4" />
-            <span>The Royal Collection</span>
+            <span>{theme.content.signatureEyebrow}</span>
           </div>
           <h2 className="font-display text-3xl sm:text-5xl text-[#F8F2E4] tracking-[0.06em] uppercase">
-            Signature Feasts
+            {theme.content.signatureTitle}
           </h2>
           <DiamondFlourish className="my-5 max-w-xs mx-auto" />
           <p className="font-editorial italic text-xl text-[#E9DFC8]/90">
-            Crafted to anchor every celebration — delivered piping hot or presented over gleaming brass at your family table.
+            {theme.content.signatureSubtitle}
           </p>
         </div>
 

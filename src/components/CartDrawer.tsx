@@ -71,7 +71,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   if (!open) return null;
 
-  const extras = QUICK_ADD_EXTRA_IDS.map((id) =>
+  const extraIds = theme.quickAddExtraIds?.length ? theme.quickAddExtraIds : QUICK_ADD_EXTRA_IDS;
+  const extras = extraIds.map((id) =>
     menuItems.find((m) => m.id === id && m.inStock !== false)
   ).filter((x): x is MenuItem => Boolean(x));
 
@@ -326,10 +327,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 ))}
               </div>
 
-              {/* Quick Add Extras & Breads from Page 12 */}
+              {/* Quick Add Extras & Breads */}
               <div>
                 <h5 className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#F0D58C] mb-3">
-                  Pair With Breads &amp; Extras
+                  {theme.content.cartExtrasHeading}
                 </h5>
                 <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
                   {extras.map((extra) => (
@@ -503,7 +504,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               onClick={onProceedCheckout}
               className="w-full inline-flex items-center justify-center gap-2 py-3.5 rounded-full bg-gradient-to-r from-[#C89F45] via-[#F0D58C] to-[#C89F45] text-[#031E19] font-bold text-xs tracking-[0.16em] uppercase shadow-[0_10px_28px_rgba(212,175,90,0.3)] hover:brightness-110 transition-all cursor-pointer"
             >
-              <span>Proceed to Pay · {formatPrice(pricing.total)}</span>
+              <span>{theme.content.cartCheckoutBtn} · {formatPrice(pricing.total)}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
 

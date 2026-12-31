@@ -27,6 +27,50 @@ export type ButtonShapeId = 'pill' | 'rounded' | 'sharp';
 
 export type SurfaceStyleId = 'glassy' | 'soft' | 'solid';
 
+export type CardStyleId = 'elevated' | 'glass' | 'flat' | 'royal-frame';
+
+export type CardRadiusId = 'sharp' | 'balanced' | 'plush';
+
+export type FestivalId =
+  | 'none'
+  | 'new-year'
+  | 'ramzan'
+  | 'bakrid'
+  | 'sankranti'
+  | 'christmas'
+  | 'holi';
+
+export interface SeatingSpaceItem {
+  id: string;
+  name: string;
+  capacity: string;
+  description: string;
+  badge: string;
+}
+
+export interface WebsiteContentConfig {
+  heroEyebrow: string;
+  heroDescription: string;
+  heroPrimaryBtn: string;
+  heroSecondaryBtn: string;
+  navBookBtn: string;
+  addToCartBtn: string;
+  cartExtrasHeading: string;
+  cartCheckoutBtn: string;
+  checkoutConfirmBtn: string;
+  checkoutDoneTitle: string;
+  checkoutDoneBtn: string;
+  signatureEyebrow: string;
+  signatureTitle: string;
+  signatureSubtitle: string;
+  menuEyebrow: string;
+  menuTitle: string;
+  menuSubtitle: string;
+  ambianceQuote: string;
+  reservationTitle: string;
+  reservationDoneTitle: string;
+}
+
 export interface PromoCodeRule {
   code: string;
   label: string;
@@ -69,8 +113,19 @@ export interface ThemeSettings {
   fontPairing: FontPairingId;
   buttonShape: ButtonShapeId;
   surfaceStyle: SurfaceStyleId;
+  cardStyle: CardStyleId;
+  cardRadius: CardRadiusId;
+  festival: FestivalId;
+  festivalEffects: boolean;
+  festivalGreeting: string;
   showAnnouncement: boolean;
   announcementText: string;
+  content: WebsiteContentConfig;
+  seatingSpaces: SeatingSpaceItem[];
+  reservationTimeSlots: string[];
+  reservationOccasions: string[];
+  maxGuests: number;
+  quickAddExtraIds: string[];
   restaurantName: string;
   restaurantSubtitle: string;
   tagline: string;

@@ -229,7 +229,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 Order Confirmed · {activeOrder.paymentStatus === 'paid' ? 'Payment Verified' : 'Pay Later'}
               </div>
               <h3 className="font-display text-2xl sm:text-3xl uppercase tracking-wide pt-1" style={{ color: theme.accentBright }}>
-                Sent to Royal Kitchen
+                {theme.content.checkoutDoneTitle}
               </h3>
               <p className="text-xs text-white/75">
                 Live synced with the Owner Dashboard · Order ID{' '}
@@ -297,7 +297,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   background: `linear-gradient(90deg, ${theme.accent}, ${theme.accentBright})`,
                 }}
               >
-                Done · Back to Menu
+                {theme.content.checkoutDoneBtn}
               </button>
             </div>
           </div>
@@ -536,7 +536,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 {processing
                   ? 'Processing Payment…'
                   : paymentMethod === 'cod' || paymentMethod === 'table'
-                  ? 'Confirm Royal Order'
+                  ? theme.content.checkoutConfirmBtn
                   : `Pay ${formatPrice(pricing.total)} & Order`}
               </button>
             </div>

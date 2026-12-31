@@ -29,13 +29,17 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
   initialSpaceId,
   onClose,
 }) => {
-  const { recordReservation } = useStore();
+  const { recordReservation, theme } = useStore();
+  const spaces = theme.seatingSpaces?.length ? theme.seatingSpaces : RESTAURANT_CONFIG.seatingSpaces;
+  const timeSlots = theme.reservationTimeSlots?.length ? theme.reservationTimeSlots : TIME_SLOTS;
+  const occasions = theme.reservationOccasions?.length ? theme.reservationOccasions : OCCASIONS;
+  const maxGuests = theme.maxGuests || 16;
   const today = new Date().toISOString().split('T')[0];
-  const [spaceId, setSpaceId] = useState(initialSpaceId || 'private-majlis');
+  const [spaceId, setSpaceId] = useState(initialSpaceId || spaces[0]?.id || 'private-majlis');
   const [date, setDate] = useState(today);
-  const [timeSlot, setTimeSlot] = useState('8:30 PM');
+  const [timeSlot, setTimeSlot] = useState(timeSlots[0] || '8:30 PM');
   const [guests, setGuests] = useState(4);
-  const [occasion, setOccasion] = useState('Family Dinner');
+  const [occasion, setOccasion] = useState(occasions[0] || 'Family Dinner');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [requests, setRequests] = useState('');
@@ -49,8 +53,8 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
   if (!open) return null;
 
   const selectedSpace =
-    RESTAURANT_CONFIG.seatingSpaces.find((s) => s.id === spaceId) ??
-    RESTAURANT_CONFIG.seatingSpaces[0];
+    spaces.find((s) => s.id === spaceId) ??
+    spaces[0];
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -107,7 +111,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
               Reservation Confirmed
             </div>
             <h3 className="font-display text-2xl sm:text-3xl text-[#F0D58C] uppercase tracking-wide">
-              Your Majlis Awaits
+              {theme.content.reservationDoneTitle}
             </h3>
 
             <div className="rounded-2xl p-6 bg-[#F8F2E4] text-[#06352C] max-w-md mx-auto text-left space-y-3 border-2 border-[#C89F45]">
@@ -157,7 +161,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
                 Complimentary Booking
               </span>
               <h3 className="font-display text-2xl sm:text-3xl text-[#F8F2E4] uppercase tracking-wide mt-1">
-                Reserve a Table or Majlis
+                {theme.content.reservationTitle}
               </h3>
             </div>
 
@@ -167,7 +171,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
                 Select Dining Space
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {RESTAURANT_CONFIG.seatingSpaces.map((space) => {
+                {spaces.map((space) => {
                   const active = space.id === spaceId;
                   return (
                     <button
@@ -214,15 +218,15 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
                 <input
                   type="range"
                   min={2}
-                  max={16}
-                  value={guests}
+                  max={maxGuests}
+                  value={Math.min(guests, maxGuests)}
                   onChange={(e) => setGuests(Number(e.target.value))}
                   className="w-full accent-[#D4AF5A] mt-2 cursor-pointer"
                 />
                 <div className="flex justify-between text-[10px] text-[#C8BEAA]">
                   <span>2</span>
-                  <span>8</span>
-                  <span>16+</span>
+                  <span>{Math.round(maxGuests / 2)}</span>
+                  <span>{maxGuests}+</span>
                 </div>
               </div>
             </div>
@@ -233,7 +237,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
                 <Clock className="w-3.5 h-3.5 text-[#F0D58C]" /> Preferred Seating Time
               </label>
               <div className="flex flex-wrap gap-2">
-                {TIME_SLOTS.map((slot) => (
+                {timeSlots.map((slot) => (
                   <button
                     key={slot}
                     type="button"
@@ -254,7 +258,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
             <div>
               <label className="text-xs font-medium text-[#E9DFC8] block mb-2">Occasion</label>
               <div className="flex flex-wrap gap-2">
-                {OCCASIONS.map((occ) => (
+                {occasions.map((occ) => (
                   <button
                     key={occ}
                     type="button"

@@ -11,6 +11,7 @@ import { ReservationModal } from './components/ReservationModal';
 import { Footer } from './components/Footer';
 import { PageLoader } from './components/PageLoader';
 import { ScrollProgressBar } from './components/ScrollProgressBar';
+import { FestivalOverlay } from './components/FestivalOverlay';
 import { useStore } from './context/StoreContext';
 
 const OwnerDashboard = lazy(() =>
@@ -209,6 +210,7 @@ export default function App() {
         restaurantSubtitle={theme.restaurantSubtitle}
       />
       <ScrollProgressBar />
+      <FestivalOverlay festival={theme.festival || 'none'} enabled={theme.festivalEffects !== false} />
       <Navbar
         cartCount={cartCount}
         cartSubtotal={pricing.subtotal}

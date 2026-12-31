@@ -21,6 +21,7 @@ import {
   RotateCcw,
   Search,
   ShoppingBag,
+  Sparkles,
   Trash2,
   Users,
   UtensilsCrossed,
@@ -45,6 +46,7 @@ import { InvoiceReceipt } from './InvoiceReceipt';
 import { DishPhotoPicker } from './DishPhotoPicker';
 import { CustomersTab, DatabaseTab, ReservationsTab } from './OwnerDataTabs';
 import { AnalyticsPanel } from './AnalyticsPanel';
+import { OwnerCustomizeTab } from './OwnerCustomizeTab';
 import { printInvoice } from '../utils/printBill';
 
 type OwnerTab =
@@ -55,6 +57,7 @@ type OwnerTab =
   | 'reservations'
   | 'menu'
   | 'billing'
+  | 'cms'
   | 'style'
   | 'database';
 
@@ -497,6 +500,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
             { id: 'reservations', label: `Reservations (${reservations.length})`, icon: Calendar },
             { id: 'menu', label: `Menu Items (${menuItems.length})`, icon: UtensilsCrossed },
             { id: 'billing', label: 'Billing Style & Taxes', icon: Receipt },
+            { id: 'cms', label: 'Site CMS & Festivals', icon: Sparkles },
             { id: 'style', label: 'Website Style & Pay', icon: Palette },
             {
               id: 'database',
@@ -945,6 +949,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
 
             {/* ==================== RESERVATIONS TAB ==================== */}
             {activeTab === 'reservations' && <ReservationsTab flash={flash} />}
+
+            {/* ==================== SITE CMS & FESTIVALS TAB ==================== */}
+            {activeTab === 'cms' && <OwnerCustomizeTab flash={flash} />}
 
             {/* ==================== CLOUD DATABASE & BACKUP TAB ==================== */}
             {activeTab === 'database' && <DatabaseTab flash={flash} />}

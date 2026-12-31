@@ -126,7 +126,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             className="hidden sm:inline-flex items-center gap-2 px-4 py-2.5 rounded-full border border-[#D4AF5A]/45 text-[#F0D58C] hover:bg-[#D4AF5A]/15 transition-all text-xs font-medium tracking-[0.14em] uppercase cursor-pointer"
           >
             <Calendar className="w-3.5 h-3.5" />
-            <span>Book Table</span>
+            <span>{theme.content.navBookBtn}</span>
           </button>
 
           <button

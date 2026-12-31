@@ -300,10 +300,29 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [reservations, setReservations] = useState<StoredReservation[]>(() =>
     loadJson<StoredReservation[]>(STORAGE_KEYS.reservations, SAMPLE_RESERVATIONS)
   );
-  const [theme, setTheme] = useState<ThemeSettings>(() => ({
-    ...DEFAULT_THEME_SETTINGS,
-    ...loadJson<Partial<ThemeSettings>>(STORAGE_KEYS.theme, {}),
-  }));
+  const [theme, setTheme] = useState<ThemeSettings>(() => {
+    const saved = loadJson<Partial<ThemeSettings>>(STORAGE_KEYS.theme, {});
+    return {
+      ...DEFAULT_THEME_SETTINGS,
+      ...saved,
+      content: {
+        ...DEFAULT_THEME_SETTINGS.content,
+        ...(saved.content || {}),
+      },
+      seatingSpaces: saved.seatingSpaces?.length
+        ? saved.seatingSpaces
+        : DEFAULT_THEME_SETTINGS.seatingSpaces,
+      reservationTimeSlots: saved.reservationTimeSlots?.length
+        ? saved.reservationTimeSlots
+        : DEFAULT_THEME_SETTINGS.reservationTimeSlots,
+      reservationOccasions: saved.reservationOccasions?.length
+        ? saved.reservationOccasions
+        : DEFAULT_THEME_SETTINGS.reservationOccasions,
+      quickAddExtraIds: saved.quickAddExtraIds?.length
+        ? saved.quickAddExtraIds
+        : DEFAULT_THEME_SETTINGS.quickAddExtraIds,
+    };
+  });
   const [billing, setBilling] = useState<BillingSettings>(() => ({
     ...DEFAULT_BILLING_SETTINGS,
     ...loadJson<Partial<BillingSettings>>(STORAGE_KEYS.billing, {}),
@@ -416,6 +435,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     root.style.setProperty('--theme-btn-radius', radius);
     root.dataset.btnShape = theme.buttonShape || 'pill';
     root.dataset.surface = theme.surfaceStyle || 'glassy';
+    root.dataset.cardStyle = theme.cardStyle || 'elevated';
+    root.dataset.cardRadius = theme.cardRadius || 'balanced';
 
     if (theme.fontPairing === 'playfair-lora') {
       root.style.setProperty('--font-display', '"Playfair Display", Georgia, serif');

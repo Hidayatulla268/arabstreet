@@ -124,14 +124,14 @@ export const MenuSection: React.FC<MenuSectionProps> = ({
         <div className="text-center max-w-3xl mx-auto mb-12">
           <div className="inline-flex items-center gap-2 text-[#9E7B2C] text-xs font-semibold tracking-[0.26em] uppercase mb-3">
             <Sparkles className="w-4 h-4" />
-            <span>Complete Printed Menu · Online Ordering</span>
+            <span>{theme.content.menuEyebrow}</span>
           </div>
           <h2 className="font-display text-3xl sm:text-5xl text-[#06352C] tracking-[0.06em] uppercase">
-            The Royal Menu
+            {theme.content.menuTitle}
           </h2>
           <DiamondFlourish dark className="my-5 max-w-xs mx-auto" />
           <p className="font-editorial italic text-xl text-[#4D4232]">
-            Every single dish from all 12 pages of Arab Street’s house menu — freshly prepared to order. Choose your portion, spice level, and add extras straight from the table.
+            {theme.content.menuSubtitle}
           </p>
         </div>
 
