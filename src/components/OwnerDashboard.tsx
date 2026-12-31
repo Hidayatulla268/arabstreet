@@ -1706,11 +1706,14 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
                         ] as [ButtonShapeId, string][]).map(([id, lbl]) => (
                           <button
                             key={id}
-                            onClick={() => updateTheme({ buttonShape: id })}
-                            className={`px-3.5 py-1.5 border cursor-pointer rounded-lg ${
+                            onClick={() => {
+                              updateTheme({ buttonShape: id });
+                              flash(`Button shape set to ${lbl}!`);
+                            }}
+                            className={`px-3.5 py-2 border cursor-pointer transition-all btn-shape-${id} ${
                               theme.buttonShape === id
                                 ? 'bg-white text-black font-bold border-white'
-                                : 'border-white/20 text-white/80'
+                                : 'border-white/20 text-white/80 hover:border-white/45'
                             }`}
                           >
                             {lbl}

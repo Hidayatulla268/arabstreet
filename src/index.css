@@ -366,6 +366,29 @@ html[data-surface="solid"] .floating-card {
   box-shadow: 0 8px 18px rgba(6, 53, 44, 0.11) !important;
 }
 
+/* ==================== GLOBAL BUTTON CORNER STYLE (Pill / Rounded / Sharp) ==================== */
+html[data-btn-shape="rounded"] button.rounded-full:not([aria-label^="Close"]):not([aria-label^="Toggle"]):not([aria-label^="Clear"]):not([aria-label^="Dismiss"]),
+html[data-btn-shape="rounded"] a.rounded-full:not([aria-label^="Scroll"]),
+html[data-btn-shape="rounded"] select.rounded-full,
+html[data-btn-shape="rounded"] input.rounded-full,
+html[data-btn-shape="sharp"] button.rounded-full:not([aria-label^="Close"]):not([aria-label^="Toggle"]):not([aria-label^="Clear"]):not([aria-label^="Dismiss"]),
+html[data-btn-shape="sharp"] a.rounded-full:not([aria-label^="Scroll"]),
+html[data-btn-shape="sharp"] select.rounded-full,
+html[data-btn-shape="sharp"] input.rounded-full {
+  border-radius: var(--theme-btn-radius) !important;
+}
+
+/* Keep the style preview buttons themselves accurately shaped */
+.btn-shape-pill {
+  border-radius: 9999px !important;
+}
+.btn-shape-rounded {
+  border-radius: 12px !important;
+}
+.btn-shape-sharp {
+  border-radius: 4px !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .scroll-reveal {
     opacity: 1;
