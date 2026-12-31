@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Bell,
   Calendar,
   Camera,
   Check,
@@ -15,6 +16,7 @@ import {
   Plus,
   Printer,
   Receipt,
+  RefreshCw,
   RotateCcw,
   Search,
   ShoppingBag,
@@ -73,6 +75,10 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
     customers,
     reservations,
     dbState,
+    lastSyncedAt,
+    latestIncomingOrder,
+    dismissIncomingOrder,
+    pullAllFromCloud,
     theme,
     billing,
     payments,
@@ -425,10 +431,18 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
             <div className="font-display text-sm sm:text-base tracking-[0.14em] uppercase truncate" style={{ color: theme.accentBright }}>
               {theme.restaurantName} · Owner Console
             </div>
-            <div className="text-[10px] uppercase tracking-[0.2em] text-white/55 hidden sm:block">
-              {dbState === 'connected'
-                ? 'PostgreSQL Cloud Database Connected · Live Sync Active'
-                : 'Local Persistent Storage · Connect Supabase in Database tab'}
+            <div className="text-[10px] uppercase tracking-[0.2em] text-white/55 hidden sm:flex items-center gap-2">
+              {dbState === 'connected' ? (
+                <>
+                  <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                    LIVE
+                  </span>
+                  <span>Auto-syncing orders{lastSyncedAt ? ` · ${lastSyncedAt}` : ''}</span>
+                </>
+              ) : (
+                <span>Local Persistent Storage · Connect Cloud DB for live sync</span>
+              )}
             </div>
           </div>
         </div>
@@ -439,6 +453,19 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
               <Check className="w-3.5 h-3.5" />
               {notice}
             </span>
+          )}
+          {dbState === 'connected' && (
+            <button
+              onClick={async () => {
+                const res = await pullAllFromCloud(undefined, true);
+                flash(res.ok ? 'Synced live data!' : res.message);
+              }}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/8 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white/90 cursor-pointer"
+              title="Refresh orders now"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Sync</span>
+            </button>
           )}
           <button
             onClick={onClose}
@@ -504,6 +531,45 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
           style={{ backgroundColor: theme.bgPrimary }}
         >
           <div className="max-w-6xl mx-auto space-y-6">
+            {latestIncomingOrder && (
+              <div className="no-print rounded-2xl p-4 bg-emerald-500/20 border border-emerald-400/60 shadow-[0_0_28px_rgba(16,185,129,0.28)] flex flex-wrap items-center justify-between gap-3 animate-pulse">
+                <div className="flex items-center gap-3 text-emerald-100">
+                  <span className="w-9 h-9 rounded-full bg-emerald-400 text-[#031E19] flex items-center justify-center shrink-0">
+                    <Bell className="w-4 h-4" />
+                  </span>
+                  <div className="text-xs sm:text-sm">
+                    <div className="font-bold uppercase tracking-wider text-emerald-200">
+                      New Live Order Received!
+                    </div>
+                    <div>
+                      <span className="font-mono font-bold">{latestIncomingOrder.orderId}</span> ·{' '}
+                      {latestIncomingOrder.customerName} ·{' '}
+                      <span className="font-bold">{formatPrice(latestIncomingOrder.total)}</span>{' '}
+                      ({latestIncomingOrder.mode})
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      setActiveTab('orders');
+                      setOrderStatusFilter('all');
+                      dismissIncomingOrder();
+                    }}
+                    className="px-4 py-1.5 rounded-full bg-emerald-400 text-[#031E19] font-bold text-xs uppercase tracking-wider cursor-pointer"
+                  >
+                    View Order
+                  </button>
+                  <button
+                    onClick={dismissIncomingOrder}
+                    className="p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                    aria-label="Dismiss new order alert"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
             {dbState !== 'connected' && (
               <div className="no-print rounded-2xl p-3.5 bg-amber-500/15 border border-amber-400/45 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-100">
                 <span>

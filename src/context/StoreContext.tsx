@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { MENU_ITEMS } from '../data/menu';
 import {
   DEFAULT_BILLING_SETTINGS,
@@ -11,6 +11,7 @@ import {
 } from '../data/defaults';
 import {
   getSavedDbConfig,
+  getSupabaseClient,
   isEnvConfigured,
   resetSupabaseClient,
   saveDbConfig,
@@ -80,6 +81,8 @@ interface StoreContextValue {
   renderConfig: RenderApiConfig | null;
   dbUsingEnv: boolean;
   lastSyncedAt: string | null;
+  latestIncomingOrder: StoreOrder | null;
+  dismissIncomingOrder: () => void;
   formatPrice: (amount: number) => string;
   // Menu actions
   addMenuItem: (input: NewMenuItemInput) => ManagedMenuItem;
@@ -108,7 +111,7 @@ interface StoreContextValue {
   connectRenderDatabase: (config: RenderApiConfig) => Promise<{ ok: boolean; error?: string }>;
   switchDbProvider: (provider: DatabaseProvider) => void;
   disconnectDatabase: () => void;
-  pullAllFromCloud: () => Promise<{ ok: boolean; message: string }>;
+  pullAllFromCloud: (explicitCtx?: ActiveBackendContext, silent?: boolean) => Promise<{ ok: boolean; message: string }>;
   pushAllLocalToCloud: () => Promise<{ ok: boolean; message: string }>;
   exportFullBackupJson: () => string;
   importFullBackupJson: (jsonText: string) => { ok: boolean; message: string };
@@ -128,6 +131,30 @@ function loadJson<T>(key: string, fallback: T): T {
 
 function normalizePhone(raw: string): string {
   return raw.replace(/\s+/g, ' ').trim();
+}
+
+function playNewOrderChime() {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = [659.25, 880]; // E5 -> A5 gentle brass bell
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.14);
+      gain.gain.setValueAtTime(0.001, ctx.currentTime + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.16, ctx.currentTime + idx * 0.14 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.14 + 0.55);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + idx * 0.14);
+      osc.stop(ctx.currentTime + idx * 0.14 + 0.6);
+    });
+  } catch {
+    /* ignore autoplay restrictions */
+  }
 }
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -171,6 +198,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   });
   const [dbError, setDbError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [latestIncomingOrder, setLatestIncomingOrder] = useState<StoreOrder | null>(null);
+
+  const knownOrderIdsRef = useRef<Set<string>>(new Set());
+  const hasSyncedOnceRef = useRef(false);
+  const isPullingRef = useRef(false);
+  const dismissIncomingOrder = useCallback(() => setLatestIncomingOrder(null), []);
 
   const backendCtx: ActiveBackendContext = {
     provider: dbProvider,
@@ -264,78 +297,204 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [theme]);
 
   const pullAllFromCloud = useCallback(
-    async (explicitCtx?: ActiveBackendContext): Promise<{ ok: boolean; message: string }> => {
+    async (
+      explicitCtx?: ActiveBackendContext,
+      silent = false
+    ): Promise<{ ok: boolean; message: string }> => {
       const ctx = explicitCtx ?? backendCtx;
-      const res = await unifiedPullAll(ctx);
-      if (!res) {
-        setDbState('local');
-        return { ok: false, message: 'No cloud database configured.' };
+      if (isPullingRef.current) {
+        return { ok: true, message: 'Sync already in progress.' };
       }
-      setDbState('connecting');
+      isPullingRef.current = true;
+      if (!silent) setDbState('connecting');
       try {
+        const res = await unifiedPullAll(ctx);
+        if (!res) {
+          setDbState('local');
+          return { ok: false, message: 'No cloud database configured.' };
+        }
         if (res.error) {
-          setDbState('error');
-          setDbError(res.error);
+          if (!silent) {
+            setDbState('error');
+            setDbError(res.error);
+          }
           return { ok: false, message: res.error };
         }
-        if (res.orders.length > 0) setOrders(res.orders);
-        if (res.customers.length > 0) setCustomers(res.customers);
-        if (res.reservations.length > 0) setReservations(res.reservations);
+
+        // Detect brand-new live orders placed from another device
+        if (hasSyncedOnceRef.current) {
+          const brandNew = res.orders.find((o) => !knownOrderIdsRef.current.has(o.orderId));
+          if (brandNew) {
+            setLatestIncomingOrder(brandNew);
+            playNewOrderChime();
+          }
+        }
+        for (const o of res.orders) {
+          knownOrderIdsRef.current.add(o.orderId);
+        }
+        hasSyncedOnceRef.current = true;
+
+        if (res.orders.length > 0) {
+          setOrders((prev) => {
+            if (JSON.stringify(prev) === JSON.stringify(res.orders)) return prev;
+            return res.orders;
+          });
+        }
+        if (res.customers.length > 0) {
+          setCustomers((prev) => {
+            if (JSON.stringify(prev) === JSON.stringify(res.customers)) return prev;
+            return res.customers;
+          });
+        }
+        if (res.reservations.length > 0) {
+          setReservations((prev) => {
+            if (JSON.stringify(prev) === JSON.stringify(res.reservations)) return prev;
+            return res.reservations;
+          });
+        }
         if (res.menuOverrides.length > 0) {
           setMenuItems((prev) => {
             const byId = new Map<string, ManagedMenuItem>(prev.map((m) => [m.id, m]));
+            let changed = false;
             for (const row of res.menuOverrides) {
-              byId.set(row.id, row);
+              const existing = byId.get(row.id);
+              if (JSON.stringify(existing) !== JSON.stringify(row)) {
+                byId.set(row.id, row);
+                changed = true;
+              }
             }
-            return Array.from(byId.values());
+            return changed ? Array.from(byId.values()) : prev;
           });
         }
         if (res.settingsMap.theme) {
-          setTheme((prev) => ({ ...prev, ...res.settingsMap.theme }));
-        } else {
+          setTheme((prev) => {
+            const merged = { ...prev, ...res.settingsMap.theme };
+            return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
+          });
+        } else if (!silent) {
           void unifiedSaveSetting(ctx, 'theme', theme);
         }
         if (res.settingsMap.billing) {
-          setBilling((prev) => ({ ...prev, ...res.settingsMap.billing }));
-        } else {
+          setBilling((prev) => {
+            const merged = { ...prev, ...res.settingsMap.billing };
+            return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
+          });
+        } else if (!silent) {
           void unifiedSaveSetting(ctx, 'billing', billing);
         }
         if (res.settingsMap.payments) {
-          setPayments((prev) => ({ ...prev, ...res.settingsMap.payments }));
-        } else {
+          setPayments((prev) => {
+            const merged = { ...prev, ...res.settingsMap.payments };
+            return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
+          });
+        } else if (!silent) {
           void unifiedSaveSetting(ctx, 'payments', payments);
         }
         setDbState('connected');
         setDbError(null);
-        setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+        setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
         return {
           ok: true,
           message: `Synced ${res.orders.length} orders, ${res.customers.length} customers & ${res.reservations.length} reservations.`,
         };
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Cloud sync failed';
-        setDbState('error');
-        setDbError(msg);
+        if (!silent) {
+          setDbState('error');
+          setDbError(msg);
+        }
         return { ok: false, message: msg };
+      } finally {
+        isPullingRef.current = false;
       }
     },
     [dbProvider, dbConfig, renderConfig, theme, billing, payments]
   );
 
-  // Auto-connect on startup if env vars or saved config exist
+  // Keep pullAllFromCloud ref fresh for Realtime & polling intervals
+  const pullRef = useRef(pullAllFromCloud);
   useEffect(() => {
-    if (
-      (dbProvider === 'supabase' && dbConfig) ||
-      (dbProvider === 'render-api' && renderConfig)
-    ) {
-      void pullAllFromCloud({
-        provider: dbProvider,
-        supabaseConfig: dbConfig,
-        renderConfig,
-      });
+    pullRef.current = pullAllFromCloud;
+  }, [pullAllFromCloud]);
+
+  // Auto-connect on startup + live Realtime WebSocket + 5s silent background polling
+  useEffect(() => {
+    const hasSupabase = dbProvider === 'supabase' && Boolean(dbConfig);
+    const hasRender = dbProvider === 'render-api' && Boolean(renderConfig);
+    if (!hasSupabase && !hasRender) return;
+
+    const ctx: ActiveBackendContext = {
+      provider: dbProvider,
+      supabaseConfig: dbConfig,
+      renderConfig,
+    };
+
+    // 1. Initial sync immediately
+    void pullRef.current(ctx, false);
+
+    // 2. Smart 5-second background polling (works on BOTH Supabase & Render PostgreSQL!)
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void pullRef.current(ctx, true);
+      }
+    }, 5000);
+
+    // 3. Instant refresh when switching back to this tab / waking phone
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void pullRef.current(ctx, true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+
+    // 4. Instant Supabase Realtime push subscription (0ms latency when publication is enabled)
+    let cleanupChannel: (() => void) | undefined;
+    if (hasSupabase) {
+      const client = getSupabaseClient(dbConfig);
+      if (client) {
+        const channel = client
+          .channel('arab-street-live-sync')
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'orders' },
+            () => void pullRef.current(ctx, true)
+          )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'reservations' },
+            () => void pullRef.current(ctx, true)
+          )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'customers' },
+            () => void pullRef.current(ctx, true)
+          )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'menu_items' },
+            () => void pullRef.current(ctx, true)
+          )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'site_settings' },
+            () => void pullRef.current(ctx, true)
+          )
+          .subscribe();
+        cleanupChannel = () => {
+          void client.removeChannel(channel);
+        };
+      }
     }
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+      cleanupChannel?.();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [dbProvider, dbConfig, renderConfig]);
 
   const connectDatabase = useCallback(
     async (config: DbConfig): Promise<{ ok: boolean; error?: string }> => {
@@ -581,6 +740,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // ---- Order actions ----
   const recordOrder = useCallback(
     (order: StoreOrder) => {
+      knownOrderIdsRef.current.add(order.orderId);
       setOrders((prev) => [order, ...prev]);
       const cust = upsertCustomerLocally({
         phone: order.customerPhone,
@@ -756,6 +916,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         renderConfig,
         dbUsingEnv: dbProvider === 'render-api' ? isRenderEnvConfigured() : isEnvConfigured(),
         lastSyncedAt,
+        latestIncomingOrder,
+        dismissIncomingOrder,
         formatPrice,
         addMenuItem,
         updateMenuItem,
