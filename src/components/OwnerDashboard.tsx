@@ -40,6 +40,7 @@ import { ArabStreetCrest, DietaryBadge } from './Ornaments';
 import { InvoiceReceipt } from './InvoiceReceipt';
 import { DishPhotoPicker } from './DishPhotoPicker';
 import { CustomersTab, DatabaseTab, ReservationsTab } from './OwnerDataTabs';
+import { printInvoice } from '../utils/printBill';
 
 type OwnerTab =
   | 'overview'
@@ -1445,7 +1446,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
                       Live Bill Preview
                     </h3>
                     <button
-                      onClick={() => window.print()}
+                      onClick={() => printInvoice(samplePreviewOrder, billing, theme)}
                       className="inline-flex items-center gap-1.5 text-xs text-white/75 hover:text-white cursor-pointer"
                     >
                       <Printer className="w-3.5 h-3.5" /> Test Print
@@ -1779,10 +1780,16 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
               </div>
               <div className="flex gap-2">
                 <button
-                  onClick={() => window.print()}
+                  onClick={() => printInvoice(previewOrder, billing, theme)}
                   className="px-4 py-1.5 rounded-full bg-[#D4AF5A] text-[#031E19] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" /> Print Bill
+                </button>
+                <button
+                  onClick={() => printInvoice(previewOrder, billing, theme, 'thermal-pos')}
+                  className="px-3.5 py-1.5 rounded-full border border-[#D4AF5A]/50 text-[#F0D58C] hover:bg-white/10 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" /> 80mm POS
                 </button>
                 <button
                   onClick={() => setPreviewOrder(null)}

@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import { printInvoice } from '../utils/printBill';
 import type { CartItem, OrderMode, SpiceLevel } from '../types/order';
 import type { PaymentMethod, PaymentStatus, StoreOrder } from '../types/store';
 import { ArabStreetCrest } from './Ornaments';
@@ -274,10 +275,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
             <div className="no-print flex flex-wrap gap-3 justify-center">
               <button
-                onClick={() => window.print()}
+                onClick={() => printInvoice(activeOrder, billing, theme)}
                 className="inline-flex items-center gap-1.5 px-6 py-3 rounded-full border border-white/25 text-white hover:bg-white/10 text-xs font-semibold uppercase tracking-widest cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" /> Print Bill
+              </button>
+              <button
+                onClick={() => printInvoice(activeOrder, billing, theme, 'thermal-pos')}
+                className="inline-flex items-center gap-1.5 px-5 py-3 rounded-full border border-[#D4AF5A]/45 text-[#F0D58C] hover:bg-white/10 text-xs font-semibold uppercase tracking-widest cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" /> 80mm POS
               </button>
               <button
                 onClick={onStartNewOrder}
