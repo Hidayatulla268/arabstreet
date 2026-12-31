@@ -25,6 +25,7 @@ export const MenuItemCard: React.FC<MenuItemCardProps> = ({
   const [selectedVariantId, setSelectedVariantId] = useState<string | undefined>(
     item.variants?.[0]?.id
   );
+  const [imgLoaded, setImgLoaded] = useState(false);
 
   const activeVariant: PriceVariant | undefined =
     item.variants?.find((v) => v.id === selectedVariantId) ?? item.variants?.[0];
@@ -42,15 +43,17 @@ export const MenuItemCard: React.FC<MenuItemCardProps> = ({
           : 'bg-[#FFFDF8] border-[#DFD2B5] hover:border-[#C2973D] hover:-translate-y-1.5 hover:shadow-[0_22px_48px_rgba(6,53,44,0.18)]'
       }`}
     >
-      {/* Real Food Photo Banner */}
-      <div className="relative aspect-[16/10] overflow-hidden bg-[#06352C]">
+      {/* Real Food Photo Banner with smooth shimmer fade-in */}
+      <div className="relative aspect-[16/10] overflow-hidden img-skeleton">
         <img
           src={dishPhoto}
           alt={item.name}
           loading="lazy"
-          className={`w-full h-full object-cover transition-transform duration-700 group-hover:scale-105 ${
-            soldOut ? 'grayscale opacity-65' : ''
-          }`}
+          decoding="async"
+          onLoad={() => setImgLoaded(true)}
+          className={`w-full h-full object-cover transition-all duration-700 ease-out group-hover:scale-105 ${
+            imgLoaded ? 'opacity-100 scale-100' : 'opacity-0 scale-[1.03]'
+          } ${soldOut ? 'grayscale opacity-65' : ''}`}
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/15 pointer-events-none" />
 

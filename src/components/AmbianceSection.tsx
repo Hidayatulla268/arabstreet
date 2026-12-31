@@ -3,6 +3,7 @@ import { Calendar, Flame, ShieldCheck, Sparkles, Users } from 'lucide-react';
 import { RESTAURANT_CONFIG } from '../data/restaurant';
 import { useStore } from '../context/StoreContext';
 import { DiamondFlourish } from './Ornaments';
+import { ScrollReveal } from './ScrollReveal';
 
 interface AmbianceSectionProps {
   onOpenReservation: (spaceId?: string) => void;
@@ -20,6 +21,7 @@ export const AmbianceSection: React.FC<AmbianceSectionProps> = ({ onOpenReservat
 
       <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Split Feature: Arch Photography + Hospitality Story */}
+        <ScrollReveal>
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-14 items-center">
           <div className="lg:col-span-6 relative">
             <div className="relative arch-top overflow-hidden border-2 border-[#D4AF5A]/50 shadow-[0_30px_80px_rgba(0,0,0,0.65)] aspect-[4/3] sm:aspect-[16/12]">
@@ -101,6 +103,7 @@ export const AmbianceSection: React.FC<AmbianceSectionProps> = ({ onOpenReservat
             </div>
           </div>
         </div>
+        </ScrollReveal>
 
         {/* Seating Spaces Grid */}
         <div className="mt-20">
@@ -115,10 +118,10 @@ export const AmbianceSection: React.FC<AmbianceSectionProps> = ({ onOpenReservat
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {RESTAURANT_CONFIG.seatingSpaces.map((space) => (
+            {RESTAURANT_CONFIG.seatingSpaces.map((space, idx) => (
+              <ScrollReveal key={space.id} delayMs={idx * 75}>
               <div
-                key={space.id}
-                className="rounded-2xl p-6 bg-gradient-to-b from-[#0A463B]/90 to-[#052E26]/90 border border-[#D4AF5A]/25 hover:border-[#F0D58C]/60 transition-all flex flex-col justify-between"
+                className="h-full rounded-2xl p-6 liquid-glass border border-[#D4AF5A]/25 hover:border-[#F0D58C]/60 hover:-translate-y-1.5 transition-all duration-300 flex flex-col justify-between"
               >
                 <div>
                   <span className="inline-block px-3 py-1 rounded-full bg-[#D4AF5A]/15 text-[#F0D58C] text-[10px] font-semibold uppercase tracking-widest mb-4">
@@ -137,6 +140,7 @@ export const AmbianceSection: React.FC<AmbianceSectionProps> = ({ onOpenReservat
                   Book This Space
                 </button>
               </div>
+              </ScrollReveal>
             ))}
           </div>
         </div>

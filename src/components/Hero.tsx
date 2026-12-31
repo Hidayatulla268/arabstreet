@@ -68,26 +68,43 @@ export const Hero: React.FC<HeroProps> = ({ onOpenReservation, onExploreCategory
           transform: `translate3d(0, ${contentTranslate}px, 0)`,
         }}
       >
-        <div className="inline-flex items-center gap-2 self-center px-5 py-1.5 rounded-full border border-[#D4AF5A]/45 liquid-pill bg-[#031E19]/50 text-[#F0D58C] text-[11px] font-medium tracking-[0.26em] uppercase mb-7 shadow-[0_0_24px_rgba(212,175,90,0.18)]">
+        <div
+          className="animate-hero-rise inline-flex items-center gap-2 self-center px-5 py-1.5 rounded-full border border-[#D4AF5A]/45 liquid-pill bg-[#031E19]/50 text-[#F0D58C] text-[11px] font-medium tracking-[0.26em] uppercase mb-7 shadow-[0_0_24px_rgba(212,175,90,0.18)]"
+          style={{ animationDelay: '0.55s' }}
+        >
           <Sparkles className="w-3.5 h-3.5" />
           <span>{theme.hours}</span>
         </div>
 
-        <p className="font-editorial italic text-xl sm:text-2xl text-[#E9DFC8] tracking-wide mb-2">
+        <p
+          className="animate-hero-rise font-editorial italic text-xl sm:text-2xl text-[#E9DFC8] tracking-wide mb-2"
+          style={{ animationDelay: '0.68s' }}
+        >
           Welcome to the Royal House of Hospitality
         </p>
 
-        <h1 className="font-display text-5xl sm:text-6xl md:text-7xl lg:text-[5.25rem] font-semibold tracking-[0.1em] uppercase leading-[1.05] gold-shimmer-text drop-shadow-[0_6px_30px_rgba(0,0,0,0.65)]">
+        <h1
+          className="animate-hero-rise font-display text-5xl sm:text-6xl md:text-7xl lg:text-[5.25rem] font-semibold tracking-[0.1em] uppercase leading-[1.05] gold-shimmer-text drop-shadow-[0_6px_30px_rgba(0,0,0,0.65)]"
+          style={{ animationDelay: '0.8s' }}
+        >
           {theme.restaurantName}
         </h1>
 
-        <p className="font-display text-sm sm:text-lg tracking-[0.38em] uppercase text-[#F8F2E4] mt-3">
+        <p
+          className="animate-hero-rise font-display text-sm sm:text-lg tracking-[0.38em] uppercase text-[#F8F2E4] mt-3"
+          style={{ animationDelay: '0.92s' }}
+        >
           {theme.restaurantSubtitle}
         </p>
 
-        <DiamondFlourish className="my-7 max-w-md mx-auto w-full" />
+        <div className="animate-hero-rise" style={{ animationDelay: '1.0s' }}>
+          <DiamondFlourish className="my-7 max-w-md mx-auto w-full" />
+        </div>
 
-        <p className="max-w-2xl mx-auto text-sm sm:text-base md:text-lg text-[#E9DFC8]/90 leading-relaxed font-light">
+        <p
+          className="animate-hero-rise max-w-2xl mx-auto text-sm sm:text-base md:text-lg text-[#E9DFC8]/90 leading-relaxed font-light"
+          style={{ animationDelay: '1.08s' }}
+        >
           Where slow-roasted Yemeni <span className="text-[#F0D58C] font-medium">Mandi platters</span>,
           blazing clay-oven <span className="text-[#F0D58C] font-medium">Tandoor kebabs</span>, saffron-sealed{' '}
           <span className="text-[#F0D58C] font-medium">Dum Biryanis</span>, and grand family{' '}
@@ -95,7 +112,10 @@ export const Hero: React.FC<HeroProps> = ({ onOpenReservation, onExploreCategory
         </p>
 
         {/* Primary CTAs */}
-        <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
+        <div
+          className="animate-hero-rise mt-10 flex flex-wrap items-center justify-center gap-4"
+          style={{ animationDelay: '1.2s' }}
+        >
           <a
             href="#menu"
             className="inline-flex items-center gap-2.5 px-8 py-4 rounded-full bg-gradient-to-r from-[#C2973D] via-[#F0D58C] to-[#C2973D] text-[#031E19] font-bold text-xs sm:text-sm tracking-[0.16em] uppercase shadow-[0_12px_36px_rgba(212,175,90,0.38)] hover:brightness-110 hover:-translate-y-0.5 transition-all"

@@ -209,7 +209,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
       <div
         ref={modalRef}
-        className="relative z-10 w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl liquid-glass border border-[#D4AF5A]/50 shadow-[0_30px_90px_rgba(0,0,0,0.75)] text-[#F8F2E4]"
+        className="relative z-10 w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl liquid-glass animate-modal-pop border border-[#D4AF5A]/50 shadow-[0_30px_90px_rgba(0,0,0,0.75)] text-[#F8F2E4]"
         style={{ backgroundColor: `${theme.bgPrimary}D9` }}
       >
         <button

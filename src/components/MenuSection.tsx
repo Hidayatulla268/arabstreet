@@ -17,6 +17,7 @@ import {
 import { useStore } from '../context/StoreContext';
 import { MenuItemCard } from './MenuItemCard';
 import { DiamondFlourish } from './Ornaments';
+import { ScrollReveal } from './ScrollReveal';
 
 interface MenuSectionProps {
   activeCategory: CategoryId | 'all';
@@ -321,7 +322,8 @@ export const MenuSection: React.FC<MenuSectionProps> = ({
               return (
                 <div key={meta.id} id={`cat-${meta.id}`} className="scroll-mt-48">
                   {/* Category Header Banner with photography */}
-                  <div className="relative rounded-3xl overflow-hidden mb-8 border border-[#C89F45]/45 shadow-[0_14px_38px_rgba(6,53,44,0.16)] bg-[#06352C]">
+                  <ScrollReveal>
+                  <div className="relative rounded-3xl overflow-hidden mb-8 border border-[#C89F45]/45 shadow-[0_18px_44px_rgba(6,53,44,0.18)] bg-[#06352C]">
                     <div className="absolute inset-0">
                       <img
                         src={meta.bannerImage}
@@ -350,6 +352,7 @@ export const MenuSection: React.FC<MenuSectionProps> = ({
                       )}
                     </div>
                   </div>
+                  </ScrollReveal>
 
                   {/* Dish Cards */}
                   {showSubHeaders ? (

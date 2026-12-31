@@ -146,7 +146,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
       {/* Panel - Liquid Glass */}
       <aside
-        className="relative z-10 w-full max-w-md text-[#F8F2E4] h-full shadow-[-20px_0_60px_rgba(0,0,0,0.6)] border-l border-[#D4AF5A]/40 flex flex-col liquid-glass"
+        className="relative z-10 w-full max-w-md text-[#F8F2E4] h-full shadow-[-20px_0_60px_rgba(0,0,0,0.6)] border-l border-[#D4AF5A]/40 flex flex-col liquid-glass animate-drawer-in"
         style={{ backgroundColor: `${theme.bgPrimary}CC` }}
       >
         {/* Header */}

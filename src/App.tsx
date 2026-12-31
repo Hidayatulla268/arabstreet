@@ -10,6 +10,8 @@ import { CheckoutModal } from './components/CheckoutModal';
 import { ReservationModal } from './components/ReservationModal';
 import { OwnerDashboard } from './components/OwnerDashboard';
 import { Footer } from './components/Footer';
+import { PageLoader } from './components/PageLoader';
+import { ScrollProgressBar } from './components/ScrollProgressBar';
 import { useStore } from './context/StoreContext';
 import type { CategoryId, MenuItem, PriceVariant } from './data/menu';
 import type { CartItem, OrderMode, SpiceLevel } from './types/order';
@@ -199,6 +201,11 @@ export default function App() {
       className="min-h-screen text-[#F8F2E4] selection:bg-[#D4AF5A] selection:text-[#042A23]"
       style={{ backgroundColor: theme.bgPrimary }}
     >
+      <PageLoader
+        restaurantName={theme.restaurantName}
+        restaurantSubtitle={theme.restaurantSubtitle}
+      />
+      <ScrollProgressBar />
       <Navbar
         cartCount={cartCount}
         cartSubtotal={pricing.subtotal}
@@ -295,7 +302,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setCartOpen(true)}
-            className="pointer-events-auto inline-flex items-center gap-4 px-6 py-3.5 rounded-full liquid-pill border border-[#F0D58C]/65 text-[#F8F2E4] hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer"
+            className="pointer-events-auto animate-pill-in inline-flex items-center gap-4 px-6 py-3.5 rounded-full liquid-pill border border-[#F0D58C]/65 text-[#F8F2E4] hover:scale-[1.03] active:scale-[0.97] transition-all cursor-pointer"
             style={{ backgroundColor: `${theme.bgDeep}B8` }}
           >
             <span
@@ -331,7 +338,7 @@ export default function App() {
       {/* Subtle Add-to-Cart Toast */}
       {toast && (
         <div className="fixed top-24 right-4 sm:right-6 z-50 pointer-events-none">
-          <div className="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-[#031E19]/95 border border-[#D4AF5A]/60 text-[#F8F2E4] text-xs font-medium shadow-[0_10px_30px_rgba(0,0,0,0.5)]">
+          <div className="animate-toast-in inline-flex items-center gap-2.5 px-4 py-2.5 rounded-full liquid-pill bg-[#031E19]/92 border border-[#D4AF5A]/60 text-[#F8F2E4] text-xs font-medium">
             <span className="w-5 h-5 rounded-full bg-[#1E824C] flex items-center justify-center text-white">
               <Check className="w-3 h-3" />
             </span>
