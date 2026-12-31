@@ -98,6 +98,7 @@ export const DEFAULT_THEME_SETTINGS: ThemeSettings = {
   ...THEME_PRESETS[0].colors,
   fontPairing: 'cinzel-cormorant',
   buttonShape: 'pill',
+  surfaceStyle: 'glassy',
   showAnnouncement: true,
   announcementText: 'Complimentary Royal Delivery on orders above ₹799 · Use code ROYAL10 for 10% off family feasts',
   restaurantName: 'Arab Street',
@@ -126,6 +127,9 @@ export const DEFAULT_BILLING_SETTINGS: BillingSettings = {
   packagingFee: 25,
   footerNote: 'Thank you for dining with Arab Street — May every meal bring warmth & joy to your family.',
   showOrderQrNote: true,
+  dailyBudgetTarget: 15000,
+  foodCostPercent: 36,
+  dailyFixedExpense: 2500,
   promoCodes: [
     {
       code: 'ROYAL10',

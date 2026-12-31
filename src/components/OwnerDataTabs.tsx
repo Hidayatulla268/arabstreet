@@ -34,14 +34,52 @@ export const CustomersTab: React.FC<TabSharedProps> = ({ flash }) => {
     customers,
     orders,
     reservations,
+    billing,
     theme,
     formatPrice,
     updateCustomerNote,
     clearSampleCustomers,
   } = useStore();
   const [search, setSearch] = useState('');
+  const [selectedDate, setSelectedDate] = useState<string>(''); // '' = All Dates
+  const [expandedPhone, setExpandedPhone] = useState<string | null>(null);
   const [editingNotePhone, setEditingNotePhone] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
+
+  const todayIso = new Date().toISOString().split('T')[0];
+  const yesterdayIso = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+
+  const orderDateKey = (iso: string) => {
+    try {
+      const d = new Date(iso);
+      if (!isNaN(d.getTime())) return d.toISOString().split('T')[0];
+    } catch {
+      /* ignore */
+    }
+    return '';
+  };
+
+  // Orders & reservations on the currently selected date (or all if empty)
+  const ordersForDate = useMemo(() => {
+    if (!selectedDate) return orders;
+    return orders.filter((o) => orderDateKey(o.createdAtIso) === selectedDate);
+  }, [orders, selectedDate]);
+
+  const dateSummary = useMemo(() => {
+    const valid = ordersForDate.filter((o) => o.status !== 'cancelled');
+    const revenue = valid.reduce((s, o) => s + Number(o.total || 0), 0);
+    const paid = valid
+      .filter((o) => o.paymentStatus === 'paid')
+      .reduce((s, o) => s + Number(o.total || 0), 0);
+    const pending = valid
+      .filter((o) => o.paymentStatus !== 'paid')
+      .reduce((s, o) => s + Number(o.total || 0), 0);
+    const foodCostPct = Number(billing.foodCostPercent ?? 36);
+    const overhead = Number(billing.dailyFixedExpense ?? 2500);
+    const estCost = Math.round((revenue * foodCostPct) / 100) + (selectedDate && valid.length > 0 ? overhead : 0);
+    const netProfit = revenue - estCost;
+    return { count: valid.length, revenue, paid, pending, estCost, netProfit };
+  }, [ordersForDate, billing, selectedDate]);
 
   // Always derive & merge customers from orders + reservations so no past customer is ever missing
   const mergedCustomers = useMemo(() => {
@@ -119,11 +157,24 @@ export const CustomersTab: React.FC<TabSharedProps> = ({ flash }) => {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const norm = (raw: string) => {
+      const digits = raw.replace(/\D/g, '');
+      return digits.length >= 8 ? digits.slice(-10) : raw.replace(/\s+/g, '').toLowerCase();
+    };
+    const datePhones = selectedDate
+      ? new Set([
+          ...ordersForDate.map((o) => norm(o.customerPhone)),
+          ...reservations
+            .filter((r) => r.date === selectedDate || orderDateKey(r.createdAtIso) === selectedDate)
+            .map((r) => norm(r.phone)),
+        ])
+      : null;
     return mergedCustomers.filter((c) => {
+      if (datePhones && !datePhones.has(norm(c.phone))) return false;
       if (!q) return true;
       return `${c.name} ${c.phone} ${c.lastAddress} ${c.notes}`.toLowerCase().includes(q);
     });
-  }, [mergedCustomers, search]);
+  }, [mergedCustomers, search, selectedDate, ordersForDate, reservations]);
 
   const totalLifetime = useMemo(
     () => mergedCustomers.reduce((s, c) => s + c.totalSpent, 0),
@@ -215,17 +266,74 @@ export const CustomersTab: React.FC<TabSharedProps> = ({ flash }) => {
         ))}
       </div>
 
-      {/* Search */}
-      <div className="relative">
-        <Search className="w-4 h-4 text-white/45 absolute left-4 top-1/2 -translate-y-1/2" />
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search customer by name, phone number, address, or preference note…"
-          className="w-full pl-11 pr-4 py-2.5 rounded-full bg-black/30 border border-white/15 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-[#F0D58C]"
-        />
+      {/* Search & Date Filter Bar */}
+      <div className="rounded-2xl p-4 border border-white/12 bg-black/25 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-widest text-[#F0D58C] mr-1">
+            Filter by Date:
+          </span>
+          {[
+            { val: '', label: 'All Dates' },
+            { val: todayIso, label: 'Today' },
+            { val: yesterdayIso, label: 'Yesterday' },
+          ].map((btn) => (
+            <button
+              key={btn.label}
+              type="button"
+              onClick={() => setSelectedDate(btn.val)}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border cursor-pointer ${
+                selectedDate === btn.val
+                  ? 'text-[#031E19] border-transparent'
+                  : 'bg-black/30 text-white/75 border-white/15 hover:border-white/35'
+              }`}
+              style={
+                selectedDate === btn.val ? { backgroundColor: theme.accentBright } : undefined
+              }
+            >
+              {btn.label}
+            </button>
+          ))}
+          <input
+            type="date"
+            value={selectedDate}
+            onChange={(e) => setSelectedDate(e.target.value)}
+            className="px-3.5 py-1.5 rounded-full bg-black/40 border border-[#D4AF5A]/45 text-xs text-white cursor-pointer"
+          />
+        </div>
+
+        <div className="relative">
+          <Search className="w-4 h-4 text-white/45 absolute left-4 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search customer by name, phone number, address, or preference note…"
+            className="w-full pl-11 pr-4 py-2.5 rounded-full bg-black/30 border border-white/15 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-[#F0D58C]"
+          />
+        </div>
       </div>
+
+      {/* Selected Date Revenue & Profit Breakdown Strip */}
+      {selectedDate && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {[
+            { label: `Orders (${selectedDate})`, val: String(dateSummary.count) },
+            { label: 'Date Revenue', val: formatPrice(dateSummary.revenue) },
+            { label: 'Paid / Pending', val: `${formatPrice(dateSummary.paid)} / ${formatPrice(dateSummary.pending)}` },
+            {
+              label: 'Est. Day Net Profit',
+              val: `${dateSummary.netProfit < 0 ? '-' : ''}${formatPrice(Math.abs(dateSummary.netProfit))}`,
+            },
+          ].map((item) => (
+            <div key={item.label} className="rounded-xl p-3.5 bg-white/6 border border-[#D4AF5A]/30">
+              <div className="text-[10px] uppercase tracking-wider text-white/60">{item.label}</div>
+              <div className="font-display text-lg tabular-nums mt-0.5" style={{ color: theme.accentBright }}>
+                {item.val}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Customer Cards */}
       {filtered.length === 0 ? (
@@ -236,9 +344,12 @@ export const CustomersTab: React.FC<TabSharedProps> = ({ flash }) => {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filtered.map((c) => {
             const isVip = c.totalOrders >= 3 || c.totalSpent >= 2500;
-            const guestOrders = orders.filter(
-              (o) => o.customerPhone.replace(/\s+/g, '') === c.phone.replace(/\s+/g, '')
+            const guestOrders = ordersForDate.filter(
+              (o) =>
+                o.customerPhone.replace(/\D/g, '').slice(-10) ===
+                c.phone.replace(/\D/g, '').slice(-10)
             );
+            const isExpanded = expandedPhone === c.phone || Boolean(selectedDate);
             const editing = editingNotePhone === c.phone;
 
             return (
@@ -282,17 +393,72 @@ export const CustomersTab: React.FC<TabSharedProps> = ({ flash }) => {
                   </div>
                 </div>
 
-                {/* Recent orders summary */}
+                {/* Expandable Full Order Details (items, qty, amount, payment, address) */}
                 {guestOrders.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {guestOrders.slice(0, 3).map((o) => (
-                      <span
-                        key={o.orderId}
-                        className="text-[10px] px-2.5 py-0.5 rounded-full bg-white/6 border border-white/10 text-white/75 font-mono"
-                      >
-                        {o.orderId} · {formatPrice(o.total)}
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="uppercase tracking-wider text-white/55 font-semibold">
+                        {selectedDate ? `Orders on ${selectedDate}` : 'Past Orders'} ({guestOrders.length})
                       </span>
-                    ))}
+                      {!selectedDate && (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedPhone(isExpanded ? null : c.phone)}
+                          className="text-[#F0D58C] hover:underline cursor-pointer"
+                        >
+                          {isExpanded ? 'Hide Details' : 'View Order Details'}
+                        </button>
+                      )}
+                    </div>
+                    {isExpanded ? (
+                      <div className="space-y-2">
+                        {guestOrders.map((o) => (
+                          <div
+                            key={o.orderId}
+                            className="rounded-xl p-3 bg-black/35 border border-white/10 text-[11px] space-y-1.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-mono font-bold text-[#F0D58C]">
+                                {o.orderId} · {o.placedAt}
+                              </span>
+                              <span className="uppercase text-[10px] px-2 py-0.5 rounded bg-white/10 text-white/85">
+                                {o.mode} · {o.paymentMethod} ({o.paymentStatus})
+                              </span>
+                            </div>
+                            <div className="text-white/80 space-y-0.5">
+                              {o.items.map((it) => (
+                                <div key={it.key} className="flex justify-between gap-2">
+                                  <span>
+                                    {it.quantity}× {it.name}
+                                    {it.variantLabel ? ` (${it.variantLabel})` : ''}
+                                  </span>
+                                  <span className="tabular-nums font-semibold">
+                                    {formatPrice(it.price * it.quantity)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                            <div className="flex justify-between pt-1 border-t border-white/10 text-xs font-bold text-[#F0D58C]">
+                              <span className="text-[10px] font-normal text-white/60 truncate pr-2">
+                                {o.addressOrTable}
+                              </span>
+                              <span className="tabular-nums shrink-0">{formatPrice(o.total)}</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {guestOrders.slice(0, 3).map((o) => (
+                          <span
+                            key={o.orderId}
+                            className="text-[10px] px-2.5 py-0.5 rounded-full bg-white/6 border border-white/10 text-white/75 font-mono"
+                          >
+                            {o.orderId} · {formatPrice(o.total)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
 

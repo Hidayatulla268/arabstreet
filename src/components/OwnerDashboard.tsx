@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  BarChart3,
   Bell,
   Calendar,
   Camera,
@@ -37,15 +38,18 @@ import type {
   OrderStatus,
   PaymentStatus,
   StoreOrder,
+  SurfaceStyleId,
 } from '../types/store';
 import { ArabStreetCrest, DietaryBadge } from './Ornaments';
 import { InvoiceReceipt } from './InvoiceReceipt';
 import { DishPhotoPicker } from './DishPhotoPicker';
 import { CustomersTab, DatabaseTab, ReservationsTab } from './OwnerDataTabs';
+import { AnalyticsPanel } from './AnalyticsPanel';
 import { printInvoice } from '../utils/printBill';
 
 type OwnerTab =
   | 'overview'
+  | 'analytics'
   | 'orders'
   | 'customers'
   | 'reservations'
@@ -487,6 +491,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
         >
           {([
             { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+            { id: 'analytics', label: 'Analytics & Profit', icon: BarChart3 },
             { id: 'orders', label: `Orders & Pay (${orders.length})`, icon: ShoppingBag },
             { id: 'customers', label: `Customers (${customers.length})`, icon: Users },
             { id: 'reservations', label: `Reservations (${reservations.length})`, icon: Calendar },
@@ -724,6 +729,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
                 </div>
               </>
             )}
+
+            {/* ==================== ANALYTICS & PROFIT TAB ==================== */}
+            {activeTab === 'analytics' && <AnalyticsPanel flash={flash} />}
 
             {/* ==================== ORDERS & PAYMENTS TAB ==================== */}
             {activeTab === 'orders' && (
@@ -1608,6 +1616,60 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
                         <span className="truncate">{label}</span>
                       </label>
                     ))}
+                  </div>
+
+                  {/* OriginOS 7-Inspired Surface Finish Selector (Glassy / Soft / Solid) */}
+                  <div className="pt-3 border-t border-white/10 space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between">
+                      <label className="text-white/80 font-semibold uppercase tracking-widest">
+                        Website Surface Effect (OriginOS Style)
+                      </label>
+                      <span className="text-[10px] text-[#F0D58C] uppercase font-mono">
+                        Active: {theme.surfaceStyle || 'glassy'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      {([
+                        {
+                          id: 'glassy' as SurfaceStyleId,
+                          title: 'Glassy (Liquid Glass)',
+                          desc: 'Translucent frosted blur, specular edge light & floating depth.',
+                        },
+                        {
+                          id: 'soft' as SurfaceStyleId,
+                          title: 'Soft (Plush Matte)',
+                          desc: 'Warm pillowy shadows, gentle velvety curves & relaxed contrast.',
+                        },
+                        {
+                          id: 'solid' as SurfaceStyleId,
+                          title: 'Solid (Crisp Classic)',
+                          desc: 'Bold opaque surfaces, sharp royal borders & instant readability.',
+                        },
+                      ]).map((surf) => {
+                        const active = (theme.surfaceStyle || 'glassy') === surf.id;
+                        return (
+                          <button
+                            key={surf.id}
+                            type="button"
+                            onClick={() => {
+                              updateTheme({ surfaceStyle: surf.id });
+                              flash(`Switched website style to ${surf.title}!`);
+                            }}
+                            className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                              active
+                                ? 'border-[#F0D58C] bg-white/12 ring-1 ring-[#F0D58C]/60'
+                                : 'border-white/15 bg-black/25 hover:border-white/35'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                              <span className="font-display text-sm text-white">{surf.title}</span>
+                              {active && <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />}
+                            </div>
+                            <p className="text-[11px] text-white/60 leading-snug">{surf.desc}</p>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   {/* Typography & Button Shape */}

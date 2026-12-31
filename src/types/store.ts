@@ -25,6 +25,8 @@ export type FontPairingId = 'cinzel-cormorant' | 'playfair-lora' | 'royal-modern
 
 export type ButtonShapeId = 'pill' | 'rounded' | 'sharp';
 
+export type SurfaceStyleId = 'glassy' | 'soft' | 'solid';
+
 export interface PromoCodeRule {
   code: string;
   label: string;
@@ -48,6 +50,9 @@ export interface BillingSettings {
   packagingFee: number;
   footerNote: string;
   showOrderQrNote: boolean;
+  dailyBudgetTarget: number;
+  foodCostPercent: number;
+  dailyFixedExpense: number;
   promoCodes: PromoCodeRule[];
 }
 
@@ -63,6 +68,7 @@ export interface ThemeSettings {
   surfaceText: string;
   fontPairing: FontPairingId;
   buttonShape: ButtonShapeId;
+  surfaceStyle: SurfaceStyleId;
   showAnnouncement: boolean;
   announcementText: string;
   restaurantName: string;

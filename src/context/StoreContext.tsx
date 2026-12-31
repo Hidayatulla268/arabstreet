@@ -413,6 +413,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const radius =
       theme.buttonShape === 'sharp' ? '4px' : theme.buttonShape === 'rounded' ? '14px' : '9999px';
     root.style.setProperty('--theme-btn-radius', radius);
+    root.dataset.surface = theme.surfaceStyle || 'glassy';
 
     if (theme.fontPairing === 'playfair-lora') {
       root.style.setProperty('--font-display', '"Playfair Display", Georgia, serif');
