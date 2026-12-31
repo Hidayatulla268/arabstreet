@@ -442,9 +442,112 @@ html[data-card-style="royal-frame"] .floating-card {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .festival-particle {
+  .festival-particle,
+  .kite-soar,
+  .sticker-3d-wrap,
+  .firework-burst,
+  .firework-spark,
+  .holi-splash,
+  .festival-bulb {
     display: none !important;
   }
+}
+
+/* ==================== 3D STICKERS, FIREWORKS, KITES & FAIRY LIGHTS ==================== */
+@keyframes sticker-bob-3d {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-1deg);
+  }
+  50% {
+    transform: translate3d(0, -10px, 12px) rotate(2deg);
+  }
+}
+
+.sticker-3d-wrap {
+  animation: sticker-bob-3d 4.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes firework-pop {
+  0%, 100% {
+    transform: scale(0.15);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  42% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+
+.firework-burst {
+  width: 6px;
+  height: 6px;
+  animation: firework-pop 4.6s ease-out infinite;
+}
+
+.firework-spark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 4px;
+  height: 11px;
+  border-radius: 999px;
+}
+
+@keyframes kite-drift {
+  0% {
+    transform: translate3d(-40px, 100vh, 0) rotate(-18deg);
+    opacity: 0;
+  }
+  15% { opacity: 0.78; }
+  50% {
+    transform: translate3d(60px, 45vh, 0) rotate(12deg);
+  }
+  85% { opacity: 0.72; }
+  100% {
+    transform: translate3d(140px, -12vh, 0) rotate(-14deg);
+    opacity: 0;
+  }
+}
+
+.kite-soar {
+  animation-name: kite-drift;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+@keyframes holi-pulse {
+  0%, 100% {
+    transform: scale(0.92);
+    opacity: 0.16;
+  }
+  50% {
+    transform: scale(1.18);
+    opacity: 0.3;
+  }
+}
+
+.holi-splash {
+  animation: holi-pulse 6s ease-in-out infinite;
+}
+
+@keyframes bulb-twinkle {
+  0%, 100% {
+    opacity: 0.45;
+    box-shadow: 0 0 4px currentColor;
+  }
+  50% {
+    opacity: 1;
+    box-shadow: 0 0 14px currentColor;
+  }
+}
+
+.festival-bulb {
+  animation: bulb-twinkle 2.2s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

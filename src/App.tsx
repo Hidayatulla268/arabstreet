@@ -12,6 +12,7 @@ import { Footer } from './components/Footer';
 import { PageLoader } from './components/PageLoader';
 import { ScrollProgressBar } from './components/ScrollProgressBar';
 import { FestivalOverlay } from './components/FestivalOverlay';
+import { FestivalBanner } from './components/FestivalBanner';
 import { useStore } from './context/StoreContext';
 
 const OwnerDashboard = lazy(() =>
@@ -223,6 +224,12 @@ export default function App() {
         <Hero
           onOpenReservation={() => handleOpenReservation()}
           onExploreCategory={handleExploreCategory}
+        />
+
+        <FestivalBanner
+          onExplore={() => {
+            document.getElementById('menu')?.scrollIntoView({ behavior: 'smooth' });
+          }}
         />
 
         <SignatureShowcase

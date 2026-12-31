@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { FESTIVAL_PRESETS } from '../data/festivals';
+import { getCelebrationYear } from './FestivalOverlay';
 import type { CardRadiusId, CardStyleId, SeatingSpaceItem, WebsiteContentConfig } from '../types/store';
 
 type SubSection = 'festivals' | 'texts' | 'cards' | 'tables' | 'extras';
@@ -42,14 +43,28 @@ export const OwnerCustomizeTab: React.FC<{ flash: (msg: string) => void }> = ({ 
   const handleApplyFestival = (id: string) => {
     const preset = FESTIVAL_PRESETS.find((f) => f.id === id);
     if (!preset) return;
+    const year = getCelebrationYear();
+    const greeting =
+      preset.id === 'new-year'
+        ? `Happy New Year ${year} — Celebrate With Royal Feasts!`
+        : preset.greeting;
+    const announcement =
+      preset.id === 'new-year'
+        ? `🎆 Happy New Year ${year}! Pre-order Grand Family Mandi & Thali Platters · Use ROYAL10 for 10% OFF`
+        : preset.announcement;
     updateTheme({
       festival: preset.id,
       ...preset.colors,
-      festivalGreeting: preset.greeting,
-      announcementText: preset.announcement,
+      festivalGreeting: greeting,
+      festivalEffects: true,
+      announcementText: announcement,
       showAnnouncement: true,
     });
-    flash(`Applied ${preset.name} festival theme across your entire website!`);
+    flash(
+      preset.id === 'new-year'
+        ? `Happy New Year ${year} banner, fireworks & 3D stickers are now LIVE!`
+        : `Applied ${preset.name} festival animations, banner & 3D stickers!`
+    );
   };
 
   const handleAddSpace = (e: React.FormEvent) => {
