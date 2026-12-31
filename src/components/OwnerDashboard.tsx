@@ -503,6 +503,20 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
           style={{ backgroundColor: theme.bgPrimary }}
         >
           <div className="max-w-6xl mx-auto space-y-6">
+            {dbState !== 'connected' && (
+              <div className="no-print rounded-2xl p-3.5 bg-amber-500/15 border border-amber-400/45 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-100">
+                <span>
+                  <strong>Device-only mode:</strong> Changes (phone number, UPI ID, menu, prices, theme) are currently saved only in <strong>this browser</strong> — other phones won’t see them until you connect Supabase &amp; set <code>VITE_SUPABASE_URL</code> / <code>VITE_SUPABASE_ANON_KEY</code> on Render.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('database')}
+                  className="shrink-0 px-3.5 py-1.5 rounded-full bg-amber-300 text-[#1E1403] font-bold uppercase tracking-wider text-[10px] cursor-pointer hover:brightness-105"
+                >
+                  Connect Cloud DB
+                </button>
+              </div>
+            )}
             {/* ==================== OVERVIEW TAB ==================== */}
             {activeTab === 'overview' && (
               <>

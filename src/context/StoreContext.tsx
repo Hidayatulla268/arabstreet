@@ -262,10 +262,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             return Array.from(byId.values());
           });
         }
-        if (res.settingsMap.theme) setTheme((prev) => ({ ...prev, ...res.settingsMap.theme }));
-        if (res.settingsMap.billing) setBilling((prev) => ({ ...prev, ...res.settingsMap.billing }));
+        if (res.settingsMap.theme) {
+          setTheme((prev) => ({ ...prev, ...res.settingsMap.theme }));
+        } else {
+          void dbSaveSetting(client, 'theme', theme);
+        }
+        if (res.settingsMap.billing) {
+          setBilling((prev) => ({ ...prev, ...res.settingsMap.billing }));
+        } else {
+          void dbSaveSetting(client, 'billing', billing);
+        }
         if (res.settingsMap.payments) {
           setPayments((prev) => ({ ...prev, ...res.settingsMap.payments }));
+        } else {
+          void dbSaveSetting(client, 'payments', payments);
         }
         setDbState('connected');
         setDbError(null);
