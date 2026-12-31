@@ -1,0 +1,134 @@
+import React from 'react';
+import { ArrowDown, Calendar, Sparkles, UtensilsCrossed } from 'lucide-react';
+import { HERO_STATS } from '../data/restaurant';
+import { useStore } from '../context/StoreContext';
+import { DiamondFlourish, HangingLantern } from './Ornaments';
+
+interface HeroProps {
+  onOpenReservation: () => void;
+  onExploreCategory: (catId: 'mandi' | 'special-thalis' | 'biryani') => void;
+}
+
+export const Hero: React.FC<HeroProps> = ({ onOpenReservation, onExploreCategory }) => {
+  const { theme } = useStore();
+  return (
+    <section
+      id="top"
+      className="relative min-h-[100svh] flex flex-col justify-between overflow-hidden"
+      style={{ backgroundColor: theme.bgDeep }}
+    >
+      {/* Full-bleed luxury food backdrop */}
+      <div className="absolute inset-0">
+        <img
+          src="/images/hero-mandi.jpg"
+          alt="Arab Street Royal Arabian Mandi Feast"
+          className="w-full h-full object-cover object-center scale-[1.03] brightness-[0.68] saturate-[1.12]"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#031E19]/85 via-[#042A23]/55 to-[#031E19]" />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(212,175,90,0.14)_0%,transparent_58%)]" />
+        <div className="absolute inset-0 arabesque-pattern opacity-45" />
+      </div>
+
+      {/* Decorative hanging brass lanterns */}
+      <div className="hidden md:flex absolute inset-x-0 top-0 justify-between max-w-7xl mx-auto px-6 pointer-events-none">
+        <div className="flex gap-8">
+          <HangingLantern chainHeight={88} scale={0.92} className="animate-lantern" />
+          <HangingLantern chainHeight={46} scale={0.62} className="animate-lantern-slow opacity-85" />
+        </div>
+        <div className="flex gap-8">
+          <HangingLantern chainHeight={52} scale={0.66} className="animate-lantern-slow opacity-85" />
+          <HangingLantern chainHeight={96} scale={0.94} className="animate-lantern" />
+        </div>
+      </div>
+
+      {/* Center Content */}
+      <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 pt-32 pb-12 text-center flex-1 flex flex-col justify-center">
+        <div className="inline-flex items-center gap-2 self-center px-5 py-1.5 rounded-full border border-[#D4AF5A]/45 bg-[#031E19]/65 backdrop-blur-md text-[#F0D58C] text-[11px] font-medium tracking-[0.26em] uppercase mb-7 shadow-[0_0_24px_rgba(212,175,90,0.18)]">
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>{theme.hours}</span>
+        </div>
+
+        <p className="font-editorial italic text-xl sm:text-2xl text-[#E9DFC8] tracking-wide mb-2">
+          Welcome to the Royal House of Hospitality
+        </p>
+
+        <h1 className="font-display text-5xl sm:text-6xl md:text-7xl lg:text-[5.25rem] font-semibold tracking-[0.1em] uppercase leading-[1.05] gold-shimmer-text drop-shadow-[0_6px_30px_rgba(0,0,0,0.65)]">
+          {theme.restaurantName}
+        </h1>
+
+        <p className="font-display text-sm sm:text-lg tracking-[0.38em] uppercase text-[#F8F2E4] mt-3">
+          {theme.restaurantSubtitle}
+        </p>
+
+        <DiamondFlourish className="my-7 max-w-md mx-auto w-full" />
+
+        <p className="max-w-2xl mx-auto text-sm sm:text-base md:text-lg text-[#E9DFC8]/90 leading-relaxed font-light">
+          Where slow-roasted Yemeni <span className="text-[#F0D58C] font-medium">Mandi platters</span>,
+          blazing clay-oven <span className="text-[#F0D58C] font-medium">Tandoor kebabs</span>, saffron-sealed{' '}
+          <span className="text-[#F0D58C] font-medium">Dum Biryanis</span>, and grand family{' '}
+          <span className="text-[#F0D58C] font-medium">Special Thalis</span> come together beneath warm brass lanterns.
+        </p>
+
+        {/* Primary CTAs */}
+        <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
+          <a
+            href="#menu"
+            className="inline-flex items-center gap-2.5 px-8 py-4 rounded-full bg-gradient-to-r from-[#C2973D] via-[#F0D58C] to-[#C2973D] text-[#031E19] font-bold text-xs sm:text-sm tracking-[0.16em] uppercase shadow-[0_12px_36px_rgba(212,175,90,0.38)] hover:brightness-110 hover:-translate-y-0.5 transition-all"
+          >
+            <UtensilsCrossed className="w-4 h-4" />
+            <span>Explore Menu &amp; Order</span>
+          </a>
+
+          <button
+            onClick={onOpenReservation}
+            className="inline-flex items-center gap-2.5 px-8 py-4 rounded-full border border-[#D4AF5A]/65 bg-[#042A23]/60 backdrop-blur-md text-[#F8F2E4] hover:bg-[#D4AF5A]/15 hover:border-[#F0D58C] font-semibold text-xs sm:text-sm tracking-[0.16em] uppercase transition-all cursor-pointer"
+          >
+            <Calendar className="w-4 h-4 text-[#F0D58C]" />
+            <span>Reserve a Majlis Table</span>
+          </button>
+        </div>
+
+        {/* Quick Craving Chips */}
+        <div className="mt-7 flex flex-wrap items-center justify-center gap-2.5 text-xs">
+          <span className="text-[#C8BEAA] tracking-[0.18em] uppercase mr-1">Jump to:</span>
+          {[
+            { id: 'mandi' as const, label: 'Royal Mandi' },
+            { id: 'special-thalis' as const, label: 'Family Thalis' },
+            { id: 'biryani' as const, label: 'Dum Biryani' },
+          ].map((item) => (
+            <button
+              key={item.id}
+              onClick={() => onExploreCategory(item.id)}
+              className="px-4 py-1.5 rounded-full border border-[#D4AF5A]/30 bg-[#073D33]/65 text-[#F0D58C] hover:bg-[#D4AF5A]/20 hover:border-[#F0D58C] transition-colors tracking-wider cursor-pointer"
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Bottom Luxury Stats Ribbon */}
+      <div className="relative z-10 border-t border-[#D4AF5A]/25 bg-[#031E19]/80 backdrop-blur-md">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
+          {HERO_STATS.map((stat) => (
+            <div key={stat.label} className="space-y-0.5">
+              <div className="font-display text-2xl sm:text-3xl text-[#F0D58C] tabular-nums">
+                {stat.value}
+              </div>
+              <div className="text-[10px] sm:text-[11px] tracking-[0.2em] uppercase text-[#C8BEAA]">
+                {stat.label}
+              </div>
+            </div>
+          ))}
+        </div>
+        <a
+          href="#signatures"
+          className="hidden sm:flex items-center justify-center pb-3 text-[#D4AF5A]/70 hover:text-[#F0D58C] transition-colors"
+          aria-label="Scroll to Signature Feasts"
+        >
+          <ArrowDown className="w-4 h-4 animate-bounce" />
+        </a>
+      </div>
+    </section>
+  );
+};

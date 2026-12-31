@@ -1,0 +1,537 @@
+import React, { useEffect, useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
+import {
+  Building2,
+  Check,
+  CheckCircle2,
+  ChefHat,
+  Clock,
+  Copy,
+  CreditCard,
+  Flame,
+  Lock,
+  PackageCheck,
+  Printer,
+  ShieldCheck,
+  Smartphone,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { useStore } from '../context/StoreContext';
+import type { CartItem, OrderMode, SpiceLevel } from '../types/order';
+import type { PaymentMethod, PaymentStatus, StoreOrder } from '../types/store';
+import { ArabStreetCrest } from './Ornaments';
+import { InvoiceReceipt } from './InvoiceReceipt';
+
+interface CheckoutModalProps {
+  open: boolean;
+  onClose: () => void;
+  items: CartItem[];
+  orderMode: OrderMode;
+  spiceLevel: SpiceLevel;
+  notes: string;
+  promoCode: string | null;
+  pricing: {
+    subtotal: number;
+    discount: number;
+    serviceCharge: number;
+    deliveryFee: number;
+    packagingFee: number;
+    gst: number;
+    total: number;
+  };
+  onPlaceOrder: (order: StoreOrder) => void;
+  activeOrder: StoreOrder | null;
+  onStartNewOrder: () => void;
+}
+
+const BANKS = ['HDFC Bank', 'ICICI Bank', 'State Bank of India', 'Axis Bank', 'Kotak Mahindra'];
+
+export const CheckoutModal: React.FC<CheckoutModalProps> = ({
+  open,
+  onClose,
+  items,
+  orderMode,
+  spiceLevel,
+  notes,
+  promoCode,
+  pricing,
+  onPlaceOrder,
+  activeOrder,
+  onStartNewOrder,
+}) => {
+  const { billing, payments, theme, formatPrice } = useStore();
+
+  const availableMethods: { id: PaymentMethod; label: string; sub: string; icon: typeof Smartphone }[] = [];
+  if (payments.upiEnabled) {
+    availableMethods.push({ id: 'upi', label: 'UPI / QR Pay', sub: 'GPay, PhonePe, Paytm', icon: Smartphone });
+  }
+  if (payments.cardEnabled) {
+    availableMethods.push({ id: 'card', label: 'Card', sub: 'Credit / Debit Card', icon: CreditCard });
+  }
+  if (payments.netbankingEnabled) {
+    availableMethods.push({ id: 'netbanking', label: 'Net Banking', sub: 'All Indian Banks', icon: Building2 });
+  }
+  if (payments.codEnabled) {
+    availableMethods.push({ id: 'cod', label: 'Cash', sub: 'On Delivery / Counter', icon: Wallet });
+  }
+  if (payments.tablePayEnabled && orderMode === 'dine-in') {
+    availableMethods.push({ id: 'table', label: 'Pay at Table', sub: 'After Dining', icon: PackageCheck });
+  }
+
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [addressOrTable, setAddressOrTable] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
+    availableMethods[0]?.id ?? 'upi'
+  );
+  const [upiRef, setUpiRef] = useState('');
+  const [copiedUpi, setCopiedUpi] = useState(false);
+  const [cardNumber, setCardNumber] = useState('');
+  const [cardName, setCardName] = useState('');
+  const [cardExpiry, setCardExpiry] = useState('');
+  const [cardCvv, setCardCvv] = useState('');
+  const [selectedBank, setSelectedBank] = useState(BANKS[0]);
+  const [processing, setProcessing] = useState(false);
+  const [error, setError] = useState('');
+  const [progressStep, setProgressStep] = useState(0);
+
+  useEffect(() => {
+    if (!availableMethods.some((m) => m.id === paymentMethod) && availableMethods[0]) {
+      setPaymentMethod(availableMethods[0].id);
+    }
+  }, [orderMode, payments]);
+
+  useEffect(() => {
+    if (!activeOrder) return;
+    setProgressStep(0);
+    const t1 = window.setTimeout(() => setProgressStep(1), 2200);
+    const t2 = window.setTimeout(() => setProgressStep(2), 5200);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [activeOrder]);
+
+  if (!open) return null;
+
+  const upiUri = `upi://pay?pa=${encodeURIComponent(payments.upiId)}&pn=${encodeURIComponent(
+    payments.upiMerchantName
+  )}&am=${pricing.total}&cu=INR&tn=${encodeURIComponent(`${theme.restaurantName} Order`)}`;
+
+  const copyUpi = () => {
+    navigator.clipboard?.writeText(payments.upiId).catch(() => {});
+    setCopiedUpi(true);
+    window.setTimeout(() => setCopiedUpi(false), 2000);
+  };
+
+  const handleCardNumberChange = (v: string) => {
+    const digits = v.replace(/\D/g, '').slice(0, 16);
+    setCardNumber(digits.replace(/(\d{4})(?=\d)/g, '$1 '));
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || phone.trim().length < 8) {
+      setError('Please enter your full name and a valid mobile number.');
+      return;
+    }
+    if (orderMode === 'delivery' && addressOrTable.trim().length < 6) {
+      setError('Please enter your complete delivery address.');
+      return;
+    }
+    if (paymentMethod === 'card' && (cardNumber.replace(/\s/g, '').length < 12 || cardCvv.length < 3)) {
+      setError('Please enter valid card details (or choose UPI / Cash).');
+      return;
+    }
+    setError('');
+    setProcessing(true);
+
+    window.setTimeout(() => {
+      const rand = Math.floor(1000 + Math.random() * 9000);
+      const isOnlinePaid =
+        paymentMethod === 'card' ||
+        paymentMethod === 'netbanking' ||
+        (paymentMethod === 'upi' && (upiRef.trim().length >= 4 || payments.gatewayMode === 'demo-instant'));
+
+      const paymentStatus: PaymentStatus = isOnlinePaid ? 'paid' : 'pending';
+      const transactionRef =
+        paymentMethod === 'upi'
+          ? upiRef.trim() || `UPI${Date.now().toString().slice(-10)}`
+          : paymentMethod === 'card'
+          ? `CARD${cardNumber.replace(/\s/g, '').slice(-4)}${rand}`
+          : paymentMethod === 'netbanking'
+          ? `NB-${selectedBank.slice(0, 4).toUpperCase()}-${rand}`
+          : `${paymentMethod.toUpperCase()}-${rand}`;
+
+      const order: StoreOrder = {
+        orderId: `${billing.invoicePrefix}-${rand}`,
+        createdAtIso: new Date().toISOString(),
+        placedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        mode: orderMode,
+        status: 'new',
+        paymentStatus,
+        paymentMethod,
+        transactionRef,
+        customerName: name.trim(),
+        customerPhone: phone.trim(),
+        addressOrTable:
+          addressOrTable.trim() ||
+          (orderMode === 'pickup' ? 'Self-Pickup at Reception Desk' : 'Assigned at Host Desk'),
+        spiceLevel,
+        notes,
+        items: [...items],
+        subtotal: pricing.subtotal,
+        discount: pricing.discount,
+        promoCode,
+        serviceCharge: pricing.serviceCharge,
+        deliveryFee: pricing.deliveryFee,
+        packagingFee: pricing.packagingFee,
+        gst: pricing.gst,
+        total: pricing.total,
+        estimatedMinutes: orderMode === 'delivery' ? 40 : orderMode === 'pickup' ? 25 : 22,
+      };
+      setProcessing(false);
+      onPlaceOrder(order);
+    }, paymentMethod === 'cod' || paymentMethod === 'table' ? 400 : 1200);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div
+        className="absolute inset-0 bg-[#02120E]/82 backdrop-blur-md"
+        onClick={onClose}
+      />
+
+      <div
+        className="relative z-10 w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl border border-[#D4AF5A]/45 shadow-[0_30px_90px_rgba(0,0,0,0.75)] text-[#F8F2E4]"
+        style={{ backgroundColor: theme.bgPrimary }}
+      >
+        <button
+          onClick={onClose}
+          className="no-print absolute top-5 right-5 z-20 p-2 rounded-full border border-white/25 text-[#F0D58C] hover:bg-white/10 cursor-pointer"
+          aria-label="Close checkout"
+        >
+          <X className="w-4 h-4" />
+        </button>
+
+        {activeOrder ? (
+          <div className="p-6 sm:p-9 space-y-6">
+            <div className="text-center space-y-2">
+              <ArabStreetCrest className="w-11 h-11 mx-auto" />
+              <div className="inline-flex items-center gap-1.5 px-4 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[11px] font-semibold uppercase tracking-widest">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Order Confirmed · {activeOrder.paymentStatus === 'paid' ? 'Payment Verified' : 'Pay Later'}
+              </div>
+              <h3 className="font-display text-2xl sm:text-3xl uppercase tracking-wide pt-1" style={{ color: theme.accentBright }}>
+                Sent to Royal Kitchen
+              </h3>
+              <p className="text-xs text-white/75">
+                Live synced with the Owner Dashboard · Order ID{' '}
+                <span className="font-mono font-bold" style={{ color: theme.accentBright }}>
+                  {activeOrder.orderId}
+                </span>
+              </p>
+            </div>
+
+            {/* Live Progress */}
+            <div className="no-print rounded-2xl p-4 bg-black/30 border border-white/12">
+              <div className="flex items-center justify-between text-xs text-white/70 mb-3.5">
+                <span className="uppercase tracking-widest font-semibold" style={{ color: theme.accentBright }}>
+                  Kitchen Progress
+                </span>
+                <span className="inline-flex items-center gap-1 text-white">
+                  <Clock className="w-3.5 h-3.5" style={{ color: theme.accentBright }} />~{activeOrder.estimatedMinutes} mins
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { icon: CheckCircle2, label: 'Order Accepted' },
+                  { icon: Flame, label: 'On Charcoal Grill' },
+                  { icon: ChefHat, label: activeOrder.mode === 'delivery' ? 'Royal Packing' : 'Plating Fresh' },
+                ].map((step, i) => {
+                  const Icon = step.icon;
+                  const done = i <= progressStep;
+                  return (
+                    <div
+                      key={step.label}
+                      className={`rounded-xl p-2.5 text-center border transition-all duration-500 ${
+                        done
+                          ? 'bg-white/12 border-[#D4AF5A]/60 text-[#F0D58C]'
+                          : 'bg-black/20 border-white/10 text-white/40'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 mx-auto mb-1" />
+                      <div className="text-[10px] font-semibold leading-tight">{step.label}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Styled Invoice synced with Owner's Billing Style */}
+            <InvoiceReceipt order={activeOrder} billing={billing} theme={theme} />
+
+            <div className="no-print flex flex-wrap gap-3 justify-center">
+              <button
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 px-6 py-3 rounded-full border border-white/25 text-white hover:bg-white/10 text-xs font-semibold uppercase tracking-widest cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" /> Print Bill
+              </button>
+              <button
+                onClick={onStartNewOrder}
+                className="px-7 py-3 rounded-full text-[#031E19] font-bold text-xs tracking-[0.14em] uppercase cursor-pointer"
+                style={{
+                  background: `linear-gradient(90deg, ${theme.accent}, ${theme.accentBright})`,
+                }}
+              >
+                Place Another Order
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="p-6 sm:p-8 space-y-5">
+            <div>
+              <span className="text-[11px] font-semibold uppercase tracking-[0.26em]" style={{ color: theme.accentBright }}>
+                Secure Checkout · {orderMode}
+              </span>
+              <h3 className="font-display text-2xl sm:text-3xl text-[#F8F2E4] uppercase tracking-wide mt-1">
+                Guest Details &amp; Payment
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="text-xs font-medium text-white/85 block mb-1">Full Name *</label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Your name"
+                  className="w-full px-4 py-2.5 rounded-xl bg-black/30 border border-white/20 text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-[#F0D58C]"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-white/85 block mb-1">Mobile Number *</label>
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+91 98765 43210"
+                  className="w-full px-4 py-2.5 rounded-xl bg-black/30 border border-white/20 text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-[#F0D58C]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-medium text-white/85 block mb-1">
+                {orderMode === 'delivery'
+                  ? 'Delivery Address & Landmark *'
+                  : orderMode === 'dine-in'
+                  ? 'Table Number / Majlis Name (optional)'
+                  : 'Preferred Pickup Time (optional)'}
+              </label>
+              <textarea
+                rows={2}
+                value={addressOrTable}
+                onChange={(e) => setAddressOrTable(e.target.value)}
+                placeholder={
+                  orderMode === 'delivery'
+                    ? 'Flat / House No., Street, Area, Landmark…'
+                    : orderMode === 'dine-in'
+                    ? 'e.g., Majlis 3 or Table 12'
+                    : 'e.g., Ready by 8:30 PM'
+                }
+                className="w-full px-4 py-2.5 rounded-xl bg-black/30 border border-white/20 text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-[#F0D58C]"
+              />
+            </div>
+
+            {/* Interactive Payment Options */}
+            <div className="space-y-3 pt-1">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold uppercase tracking-widest" style={{ color: theme.accentBright }}>
+                  Choose Payment Option
+                </label>
+                <span className="inline-flex items-center gap-1 text-[10px] text-emerald-300">
+                  <ShieldCheck className="w-3.5 h-3.5" /> {payments.gatewayLabel}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {availableMethods.map((pm) => {
+                  const Icon = pm.icon;
+                  const active = paymentMethod === pm.id;
+                  return (
+                    <button
+                      key={pm.id}
+                      type="button"
+                      onClick={() => setPaymentMethod(pm.id)}
+                      className={`flex flex-col items-center justify-center gap-1 py-3 px-2 rounded-xl border text-center transition-all cursor-pointer ${
+                        active
+                          ? 'text-[#031E19] border-transparent shadow-md'
+                          : 'bg-black/25 text-white/85 border-white/15 hover:border-white/35'
+                      }`}
+                      style={
+                        active
+                          ? {
+                              background: `linear-gradient(135deg, ${theme.accent}, ${theme.accentBright})`,
+                            }
+                          : undefined
+                      }
+                    >
+                      <Icon className="w-4 h-4" />
+                      <span className="text-[11px] font-bold leading-tight">{pm.label}</span>
+                      <span className={`text-[9px] leading-tight ${active ? 'text-[#031E19]/75' : 'text-white/50'}`}>
+                        {pm.sub}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Dynamic Payment Panel */}
+              {paymentMethod === 'upi' && (
+                <div className="rounded-2xl p-4 bg-black/30 border border-white/15 flex flex-col sm:flex-row items-center gap-5">
+                  <div className="bg-white p-2.5 rounded-2xl shrink-0 shadow-lg">
+                    <QRCodeSVG value={upiUri} size={118} level="M" />
+                  </div>
+                  <div className="space-y-2.5 text-xs flex-1 text-center sm:text-left">
+                    <div className="font-semibold text-white">
+                      Scan with GPay, PhonePe, Paytm or any UPI App
+                    </div>
+                    <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/8 border border-white/15 font-mono text-[11px]">
+                      <span style={{ color: theme.accentBright }}>{payments.upiId}</span>
+                      <button
+                        type="button"
+                        onClick={copyUpi}
+                        className="text-white/75 hover:text-white cursor-pointer"
+                        title="Copy UPI ID"
+                      >
+                        {copiedUpi ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap justify-center sm:justify-start gap-2">
+                      <a
+                        href={upiUri}
+                        className="px-3.5 py-1.5 rounded-full bg-white text-[#06352C] font-bold text-[11px] hover:brightness-95"
+                      >
+                        Open UPI App · {formatPrice(pricing.total)}
+                      </a>
+                    </div>
+                    <input
+                      type="text"
+                      value={upiRef}
+                      onChange={(e) => setUpiRef(e.target.value)}
+                      placeholder="Optional: Enter UPI UTR / Ref ID after paying"
+                      className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-[11px] font-mono text-white placeholder:text-white/35"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {paymentMethod === 'card' && (
+                <div className="rounded-2xl p-4 bg-black/30 border border-white/15 space-y-3">
+                  <input
+                    type="text"
+                    value={cardNumber}
+                    onChange={(e) => handleCardNumberChange(e.target.value)}
+                    placeholder="Card Number (e.g. 4242 4242 4242 4242)"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/20 text-sm font-mono text-white"
+                  />
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <input
+                      type="text"
+                      value={cardName}
+                      onChange={(e) => setCardName(e.target.value)}
+                      placeholder="Name on Card"
+                      className="col-span-3 sm:col-span-1 px-3 py-2 rounded-xl bg-black/40 border border-white/20 text-xs text-white"
+                    />
+                    <input
+                      type="text"
+                      value={cardExpiry}
+                      onChange={(e) => setCardExpiry(e.target.value.slice(0, 5))}
+                      placeholder="MM/YY"
+                      className="px-3 py-2 rounded-xl bg-black/40 border border-white/20 text-xs font-mono text-white"
+                    />
+                    <input
+                      type="password"
+                      value={cardCvv}
+                      onChange={(e) => setCardCvv(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                      placeholder="CVV"
+                      className="px-3 py-2 rounded-xl bg-black/40 border border-white/20 text-xs font-mono text-white"
+                    />
+                  </div>
+                  <div className="text-[10px] text-white/55 flex items-center gap-1.5">
+                    <Lock className="w-3 h-3" /> Demo checkout — no real card is charged.
+                  </div>
+                </div>
+              )}
+
+              {paymentMethod === 'netbanking' && (
+                <div className="rounded-2xl p-4 bg-black/30 border border-white/15">
+                  <label className="text-[11px] text-white/70 block mb-2">Select Your Bank</label>
+                  <div className="flex flex-wrap gap-2">
+                    {BANKS.map((bank) => (
+                      <button
+                        key={bank}
+                        type="button"
+                        onClick={() => setSelectedBank(bank)}
+                        className={`px-3 py-1.5 rounded-full text-xs border cursor-pointer ${
+                          selectedBank === bank
+                            ? 'bg-white text-[#042A23] font-bold border-white'
+                            : 'border-white/20 text-white/80'
+                        }`}
+                      >
+                        {bank}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {(paymentMethod === 'cod' || paymentMethod === 'table') && (
+                <div className="rounded-2xl p-3.5 bg-black/25 border border-white/15 text-xs text-white/80">
+                  {paymentMethod === 'cod'
+                    ? `Pay ${formatPrice(pricing.total)} in cash or UPI upon delivery / pickup.`
+                    : `Your order will be served directly to your table and billed at the end of your meal.`}
+                </div>
+              )}
+            </div>
+
+            {error && (
+              <p className="text-xs text-rose-200 bg-rose-500/15 border border-rose-400/40 px-4 py-2.5 rounded-xl">
+                {error}
+              </p>
+            )}
+
+            <div className="pt-3 border-t border-white/15 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <div className="text-[10px] uppercase tracking-widest text-white/60">
+                  Payable Total ({billing.gstEnabled ? `incl. ${billing.gstRate}% GST` : 'no tax'})
+                </div>
+                <div className="font-display text-2xl tabular-nums" style={{ color: theme.accentBright }}>
+                  {formatPrice(pricing.total)}
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={processing}
+                className="px-8 py-3.5 rounded-full text-[#031E19] font-bold text-xs tracking-[0.16em] uppercase shadow-lg hover:brightness-110 transition-all cursor-pointer disabled:opacity-60"
+                style={{
+                  background: `linear-gradient(90deg, ${theme.accent}, ${theme.accentBright}, ${theme.accent})`,
+                }}
+              >
+                {processing
+                  ? 'Processing Payment…'
+                  : paymentMethod === 'cod' || paymentMethod === 'table'
+                  ? 'Confirm Royal Order'
+                  : `Pay ${formatPrice(pricing.total)} & Order`}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+};
