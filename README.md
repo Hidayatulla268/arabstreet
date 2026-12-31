@@ -109,7 +109,19 @@ Because the app deploys as a **Render Static Site** (`runtime: static`), it **ne
    - Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in **Render → Static Site → Environment** (or local `.env` copied from `.env.example`) and redeploy, **or**
    - Paste them directly inside **Owner Dashboard → Database & Backup** and click **Test & Connect Database**.
 
-> Until Supabase is connected, the site automatically persists data in local browser storage and provides one-click **JSON Backup / Restore** plus **Sync Local Data to Cloud** once connected.
+> Until a cloud database is connected, the site automatically persists data in local browser storage and provides one-click **JSON Backup / Restore** plus **Sync Local Data to Cloud** once connected.
+
+### Future Option — Switch to Render Managed PostgreSQL (Zero Rewrite!)
+The app includes a **Database Provider Switcher** (`Supabase PostgreSQL` ↔ `Render Managed PostgreSQL`) and a ready-to-deploy Express + `pg` API backend inside [`server/`](./server) using the exact same 5-table schema (`server/schema.sql`).
+
+To migrate from Supabase to Render PostgreSQL later:
+1. Open **Owner Dashboard → Database & Backup** and click **Download JSON** to save a full snapshot of your orders, customers, reservations, menu, and settings.
+2. Uncomment the `arab-street-api` and `arab-street-db` blocks in [`render.yaml`](./render.yaml) and apply the Blueprint on Render. The server automatically creates all 5 PostgreSQL tables on startup.
+3. On your Render Static Site, set:
+   - `VITE_DB_PROVIDER=render-api`
+   - `VITE_API_BASE_URL=https://<your-api>.onrender.com`
+   *(Or select **Render Managed PostgreSQL** right inside the Owner Dashboard → Database & Backup tab.)*
+4. Click **Sync Local Data to Cloud** (or **Restore JSON**) — zero data loss, zero frontend code changes!
 
 ---
 

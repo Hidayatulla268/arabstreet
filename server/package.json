@@ -1,0 +1,16 @@
+{
+  "name": "arab-street-render-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Optional Express + PostgreSQL API backend for hosting Arab Street on Render Managed PostgreSQL",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "pg": "^8.16.3"
+  }
+}

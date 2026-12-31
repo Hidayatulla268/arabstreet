@@ -349,12 +349,16 @@ export const ReservationsTab: React.FC<TabSharedProps> = ({ flash }) => {
 export const DatabaseTab: React.FC<TabSharedProps> = ({ flash }) => {
   const {
     theme,
+    dbProvider,
     dbState,
     dbError,
     dbConfig,
+    renderConfig,
     dbUsingEnv,
     lastSyncedAt,
     connectDatabase,
+    connectRenderDatabase,
+    switchDbProvider,
     disconnectDatabase,
     pullAllFromCloud,
     pushAllLocalToCloud,
@@ -364,25 +368,51 @@ export const DatabaseTab: React.FC<TabSharedProps> = ({ flash }) => {
 
   const [urlInput, setUrlInput] = useState(dbConfig?.supabaseUrl || '');
   const [keyInput, setKeyInput] = useState(dbConfig?.supabaseAnonKey || '');
+  const [renderUrlInput, setRenderUrlInput] = useState(renderConfig?.apiBaseUrl || '');
+  const [renderKeyInput, setRenderKeyInput] = useState(renderConfig?.apiKey || '');
   const [busy, setBusy] = useState(false);
   const [statusText, setStatusText] = useState('');
   const restoreRef = useRef<HTMLInputElement>(null);
 
+  const activeProviderLabel =
+    dbProvider === 'render-api' ? 'Render PostgreSQL API' : 'Supabase PostgreSQL';
+
   const handleConnect = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!urlInput.trim() || !keyInput.trim()) {
-      setStatusText('Enter both Supabase Project URL and Anon Public Key.');
+      setStatusText('Enter both Supabase Project URL and Publishable / Anon Key.');
       return;
     }
     setBusy(true);
-    setStatusText('Testing PostgreSQL connection…');
+    setStatusText('Testing Supabase PostgreSQL connection…');
     const res = await connectDatabase({ supabaseUrl: urlInput, supabaseAnonKey: keyInput });
     setBusy(false);
     if (res.ok) {
       setStatusText('Connected to Supabase PostgreSQL! All data now syncs live.');
-      flash('Cloud PostgreSQL connected!');
+      flash('Supabase PostgreSQL connected!');
     } else {
       setStatusText(`Connection error: ${res.error}`);
+    }
+  };
+
+  const handleConnectRender = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renderUrlInput.trim()) {
+      setStatusText('Enter your Render API URL (e.g. https://arab-street-api.onrender.com).');
+      return;
+    }
+    setBusy(true);
+    setStatusText('Testing Render PostgreSQL API connection…');
+    const res = await connectRenderDatabase({
+      apiBaseUrl: renderUrlInput,
+      apiKey: renderKeyInput.trim() || undefined,
+    });
+    setBusy(false);
+    if (res.ok) {
+      setStatusText('Switched to Render PostgreSQL! Click "Sync Local Data to Cloud" to copy your data.');
+      flash('Render PostgreSQL connected!');
+    } else {
+      setStatusText(`Render API error: ${res.error}`);
     }
   };
 
@@ -409,7 +439,10 @@ export const DatabaseTab: React.FC<TabSharedProps> = ({ flash }) => {
   };
 
   const copyEnvSnippet = () => {
-    const snippet = `VITE_SUPABASE_URL=${urlInput || 'https://YOUR_PROJECT_REF.supabase.co'}\nVITE_SUPABASE_ANON_KEY=${keyInput || 'YOUR_SUPABASE_ANON_KEY'}`;
+    const snippet =
+      dbProvider === 'render-api'
+        ? `VITE_DB_PROVIDER=render-api\nVITE_API_BASE_URL=${renderUrlInput || 'https://arab-street-api.onrender.com'}\n${renderKeyInput ? `VITE_API_KEY=${renderKeyInput}` : '# VITE_API_KEY=optional'}`
+        : `VITE_DB_PROVIDER=supabase\nVITE_SUPABASE_URL=${urlInput || 'https://nahxjnqtgpeyfvugqkkd.supabase.co'}\nVITE_SUPABASE_ANON_KEY=${keyInput || 'YOUR_SUPABASE_PUBLISHABLE_KEY'}`;
     navigator.clipboard?.writeText(snippet).catch(() => {});
     flash('Copied Render environment variables!');
   };
@@ -418,11 +451,59 @@ export const DatabaseTab: React.FC<TabSharedProps> = ({ flash }) => {
     <div className="space-y-6">
       <div>
         <h2 className="font-display text-2xl uppercase tracking-wide" style={{ color: theme.accentBright }}>
-          Production Database &amp; Backups
+          Database Provider &amp; Backups
         </h2>
         <p className="text-xs text-white/65 mt-1">
-          Connect a free <strong>Supabase PostgreSQL</strong> database to permanently store past orders, payments, customers, reservations, and menu items across all devices — with zero 15-minute sleep on Render Static Site!
+          Use <strong>Supabase PostgreSQL</strong> today (free &amp; zero sleep) or switch seamlessly to <strong>Render Managed PostgreSQL</strong> anytime — both share the exact same 5-table schema!
         </p>
+      </div>
+
+      {/* Provider Switcher */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {([
+          {
+            id: 'supabase' as const,
+            title: 'Supabase PostgreSQL',
+            badge: 'Active Recommended',
+            desc: 'Direct cloud Postgres with zero backend sleep on Render Static Site.',
+          },
+          {
+            id: 'render-api' as const,
+            title: 'Render Managed PostgreSQL',
+            badge: 'Future-Ready Switch',
+            desc: 'Uses the included server/ Express API + Render DATABASE_URL.',
+          },
+        ]).map((opt) => {
+          const active = dbProvider === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => {
+                switchDbProvider(opt.id);
+                setStatusText('');
+                flash(`Database provider set to ${opt.title}`);
+              }}
+              className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                active
+                  ? 'bg-white/12 border-[#F0D58C] ring-1 ring-[#F0D58C]/60'
+                  : 'bg-black/20 border-white/12 hover:border-white/30'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-display text-sm text-white">{opt.title}</span>
+                <span
+                  className={`text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                    active ? 'bg-[#D4AF5A] text-[#031E19]' : 'bg-white/10 text-white/65'
+                  }`}
+                >
+                  {active ? 'Selected' : opt.badge}
+                </span>
+              </div>
+              <p className="text-[11px] text-white/60 mt-1.5">{opt.desc}</p>
+            </button>
+          );
+        })}
       </div>
 
       {/* Live Status Card */}
@@ -444,17 +525,17 @@ export const DatabaseTab: React.FC<TabSharedProps> = ({ flash }) => {
           <div>
             <div className="font-display text-base text-white">
               {dbState === 'connected'
-                ? 'Connected to Supabase PostgreSQL'
+                ? `Connected to ${activeProviderLabel}`
                 : dbState === 'connecting'
-                ? 'Connecting to Cloud Database…'
+                ? `Connecting to ${activeProviderLabel}…`
                 : dbState === 'error'
-                ? 'Cloud Database Connection Error'
+                ? `${activeProviderLabel} Connection Error`
                 : 'Local Persistent Storage Mode'}
             </div>
             <div className="text-xs text-white/65">
               {dbState === 'connected'
                 ? `Live cross-device sync active${lastSyncedAt ? ` · Last synced ${lastSyncedAt}` : ''}${dbUsingEnv ? ' (via Render Env Vars)' : ''}`
-                : dbError || 'Data is currently stored on this device. Connect Supabase below for permanent cloud storage.'}
+                : dbError || `Configure ${activeProviderLabel} below to enable permanent cloud sync.`}
             </div>
           </div>
         </div>
@@ -492,97 +573,166 @@ export const DatabaseTab: React.FC<TabSharedProps> = ({ flash }) => {
         )}
       </div>
 
-      {/* Connect Form */}
-      <form
-        onSubmit={handleConnect}
-        className="rounded-2xl p-5 border border-white/12 bg-black/20 space-y-4 text-xs"
-      >
-        <div className="flex items-center gap-2 font-display text-sm uppercase tracking-wider" style={{ color: theme.accentBright }}>
-          <Database className="w-4 h-4" />
-          <span>Supabase PostgreSQL Connection</span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          <div>
-            <label className="text-white/60 block mb-1">Project URL</label>
-            <input
-              value={urlInput}
-              onChange={(e) => setUrlInput(e.target.value)}
-              placeholder="https://xxxxx.supabase.co"
-              className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/20 font-mono text-white"
-            />
+      {/* Active Provider Connection Form */}
+      {dbProvider === 'supabase' ? (
+        <form
+          onSubmit={handleConnect}
+          className="rounded-2xl p-5 border border-white/12 bg-black/20 space-y-4 text-xs"
+        >
+          <div className="flex items-center gap-2 font-display text-sm uppercase tracking-wider" style={{ color: theme.accentBright }}>
+            <Database className="w-4 h-4" />
+            <span>Supabase PostgreSQL Connection</span>
           </div>
-          <div>
-            <label className="text-white/60 block mb-1">Anon Public API Key</label>
-            <input
-              type="password"
-              value={keyInput}
-              onChange={(e) => setKeyInput(e.target.value)}
-              placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..."
-              className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/20 font-mono text-white"
-            />
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <div>
+              <label className="text-white/60 block mb-1">Project URL</label>
+              <input
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                placeholder="https://xxxxx.supabase.co"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/20 font-mono text-white"
+              />
+            </div>
+            <div>
+              <label className="text-white/60 block mb-1">Publishable / Anon Public Key</label>
+              <input
+                type="password"
+                value={keyInput}
+                onChange={(e) => setKeyInput(e.target.value)}
+                placeholder="sb_publishable_... or eyJ..."
+                className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/20 font-mono text-white"
+              />
+            </div>
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="submit"
-            disabled={busy}
-            className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-full text-[#031E19] font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50"
-            style={{
-              background: `linear-gradient(90deg, ${theme.accent}, ${theme.accentBright})`,
-            }}
-          >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            {busy ? 'Testing…' : 'Test & Connect Database'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="submit"
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-full text-[#031E19] font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50"
+              style={{
+                background: `linear-gradient(90deg, ${theme.accent}, ${theme.accentBright})`,
+              }}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              {busy ? 'Testing…' : 'Test & Connect Supabase'}
+            </button>
 
-          <button
-            type="button"
-            onClick={copyEnvSnippet}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border border-white/20 text-white/80 hover:bg-white/10 cursor-pointer"
-          >
-            <Copy className="w-3.5 h-3.5" /> Copy Render Env Vars
-          </button>
-
-          {dbConfig && !dbUsingEnv && (
             <button
               type="button"
-              onClick={() => {
-                disconnectDatabase();
-                setStatusText('Disconnected from cloud DB. Using local storage.');
-              }}
-              className="px-4 py-2.5 rounded-full border border-rose-400/35 text-rose-200 hover:bg-rose-500/15 cursor-pointer"
+              onClick={copyEnvSnippet}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border border-white/20 text-white/80 hover:bg-white/10 cursor-pointer"
             >
-              Disconnect
+              <Copy className="w-3.5 h-3.5" /> Copy Render Env Vars
             </button>
-          )}
-        </div>
 
-        {statusText && (
-          <p className="text-xs px-3.5 py-2 rounded-xl bg-white/8 border border-white/15 text-[#F0D58C]">
-            {statusText}
-          </p>
-        )}
+            {dbConfig && !dbUsingEnv && (
+              <button
+                type="button"
+                onClick={() => {
+                  disconnectDatabase();
+                  setStatusText('Disconnected from Supabase.');
+                }}
+                className="px-4 py-2.5 rounded-full border border-rose-400/35 text-rose-200 hover:bg-rose-500/15 cursor-pointer"
+              >
+                Disconnect
+              </button>
+            )}
+          </div>
+        </form>
+      ) : (
+        <form
+          onSubmit={handleConnectRender}
+          className="rounded-2xl p-5 border border-white/12 bg-black/20 space-y-4 text-xs"
+        >
+          <div className="flex items-center gap-2 font-display text-sm uppercase tracking-wider" style={{ color: theme.accentBright }}>
+            <Database className="w-4 h-4" />
+            <span>Render Managed PostgreSQL API Connection</span>
+          </div>
 
-        <div className="rounded-xl p-4 bg-black/35 border border-white/10 text-[11px] text-white/70 space-y-1 leading-relaxed">
-          <div className="font-semibold text-white">3-Step Free Production Setup:</div>
-          <ol className="list-decimal list-inside space-y-1">
-            <li>Create a free project at <span className="text-[#F0D58C]">supabase.com</span> (PostgreSQL database, free forever).</li>
-            <li>Open <strong>SQL Editor</strong> and run the file <code className="text-[#F0D58C]">supabase/schema.sql</code> from this repository to create all 5 tables (<code>customers</code>, <code>orders</code>, <code>reservations</code>, <code>menu_items</code>, <code>site_settings</code>).</li>
-            <li>Paste your <strong>Project URL</strong> &amp; <strong>Anon Key</strong> above (or add <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> in Render → Environment and redeploy).</li>
-          </ol>
-        </div>
-      </form>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <div>
+              <label className="text-white/60 block mb-1">Render API Service URL</label>
+              <input
+                value={renderUrlInput}
+                onChange={(e) => setRenderUrlInput(e.target.value)}
+                placeholder="https://arab-street-api.onrender.com"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/20 font-mono text-white"
+              />
+            </div>
+            <div>
+              <label className="text-white/60 block mb-1">Optional API Key (matches server API_KEY)</label>
+              <input
+                type="password"
+                value={renderKeyInput}
+                onChange={(e) => setRenderKeyInput(e.target.value)}
+                placeholder="Leave blank if API_KEY is unset"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/20 font-mono text-white"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="submit"
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-full text-[#031E19] font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50"
+              style={{
+                background: `linear-gradient(90deg, ${theme.accent}, ${theme.accentBright})`,
+              }}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              {busy ? 'Testing…' : 'Test & Switch to Render DB'}
+            </button>
+
+            <button
+              type="button"
+              onClick={copyEnvSnippet}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border border-white/20 text-white/80 hover:bg-white/10 cursor-pointer"
+            >
+              <Copy className="w-3.5 h-3.5" /> Copy Render Env Vars
+            </button>
+
+            {renderConfig && !dbUsingEnv && (
+              <button
+                type="button"
+                onClick={() => {
+                  disconnectDatabase();
+                  setStatusText('Disconnected from Render API.');
+                }}
+                className="px-4 py-2.5 rounded-full border border-rose-400/35 text-rose-200 hover:bg-rose-500/15 cursor-pointer"
+              >
+                Disconnect
+              </button>
+            )}
+          </div>
+
+          <div className="rounded-xl p-4 bg-black/35 border border-white/10 text-[11px] text-white/70 space-y-1 leading-relaxed">
+            <div className="font-semibold text-white">How to Migrate from Supabase to Render PostgreSQL Later:</div>
+            <ol className="list-decimal list-inside space-y-1">
+              <li>Download a snapshot below (<strong>Download JSON</strong>) while connected to Supabase.</li>
+              <li>Uncomment the <code>arab-street-api</code> + <code>arab-street-db</code> block inside <code>render.yaml</code> and apply in Render. The API auto-creates all 5 tables from <code>server/schema.sql</code>.</li>
+              <li>Set <code>VITE_DB_PROVIDER=render-api</code> and <code>VITE_API_BASE_URL</code> in your Render Static Site (or enter the URL above), then click <strong>Sync Local Data to Cloud</strong>.</li>
+            </ol>
+          </div>
+        </form>
+      )}
+
+      {statusText && (
+        <p className="text-xs px-3.5 py-2 rounded-xl bg-white/8 border border-white/15 text-[#F0D58C]">
+          {statusText}
+        </p>
+      )}
 
       {/* Full JSON Backup / Restore */}
       <div className="rounded-2xl p-5 border border-white/12 bg-black/20 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h3 className="font-display text-sm uppercase tracking-wider" style={{ color: theme.accentBright }}>
-            Full Offline Backup &amp; Restore
+            Full Offline Backup &amp; Zero-Loss Migration
           </h3>
           <p className="text-xs text-white/60 mt-0.5">
-            Download a single JSON snapshot containing all orders, customers, reservations, custom menu items &amp; settings.
+            Download one JSON file with all orders, customers, reservations, menu items &amp; settings — restore it anytime on Supabase or Render PostgreSQL.
           </p>
         </div>
         <div className="flex gap-2">

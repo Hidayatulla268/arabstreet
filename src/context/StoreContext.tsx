@@ -10,22 +10,34 @@ import {
   THEME_PRESETS,
 } from '../data/defaults';
 import {
-  dbDeleteMenuItem,
-  dbPullAll,
-  dbSaveSetting,
-  dbUpdateOrderField,
-  dbUpdateReservationStatus,
-  dbUpsertCustomer,
-  dbUpsertMenuItem,
-  dbUpsertOrder,
-  dbUpsertReservation,
   getSavedDbConfig,
-  getSupabaseClient,
   isEnvConfigured,
   resetSupabaseClient,
   saveDbConfig,
   testSupabaseConnection,
 } from '../lib/supabase';
+import {
+  getSavedProvider,
+  getSavedRenderConfig,
+  isRenderEnvConfigured,
+  saveProvider,
+  saveRenderConfig,
+  testRenderApiConnection,
+  type DatabaseProvider,
+  type RenderApiConfig,
+} from '../lib/renderApi';
+import {
+  unifiedDeleteMenuItem,
+  unifiedPullAll,
+  unifiedSaveSetting,
+  unifiedUpdateOrderField,
+  unifiedUpdateReservationStatus,
+  unifiedUpsertCustomer,
+  unifiedUpsertMenuItem,
+  unifiedUpsertOrder,
+  unifiedUpsertReservation,
+  type ActiveBackendContext,
+} from '../lib/database';
 import type {
   BillingSettings,
   CustomerRecord,
@@ -61,9 +73,11 @@ interface StoreContextValue {
   theme: ThemeSettings;
   billing: BillingSettings;
   payments: PaymentSettings;
+  dbProvider: DatabaseProvider;
   dbState: DbConnectionState;
   dbError: string | null;
   dbConfig: DbConfig | null;
+  renderConfig: RenderApiConfig | null;
   dbUsingEnv: boolean;
   lastSyncedAt: string | null;
   formatPrice: (amount: number) => string;
@@ -91,6 +105,8 @@ interface StoreContextValue {
   updatePayments: (patch: Partial<PaymentSettings>) => void;
   // Database / Cloud Sync actions
   connectDatabase: (config: DbConfig) => Promise<{ ok: boolean; error?: string }>;
+  connectRenderDatabase: (config: RenderApiConfig) => Promise<{ ok: boolean; error?: string }>;
+  switchDbProvider: (provider: DatabaseProvider) => void;
   disconnectDatabase: () => void;
   pullAllFromCloud: () => Promise<{ ok: boolean; message: string }>;
   pushAllLocalToCloud: () => Promise<{ ok: boolean; message: string }>;
@@ -143,12 +159,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     ...loadJson<Partial<PaymentSettings>>(STORAGE_KEYS.payments, {}),
   }));
 
+  const [dbProvider, setDbProvider] = useState<DatabaseProvider>(() => getSavedProvider());
   const [dbConfig, setDbConfig] = useState<DbConfig | null>(() => getSavedDbConfig());
-  const [dbState, setDbState] = useState<DbConnectionState>(() =>
-    getSavedDbConfig() ? 'connecting' : 'local'
+  const [renderConfig, setRenderConfig] = useState<RenderApiConfig | null>(() =>
+    getSavedRenderConfig()
   );
+  const [dbState, setDbState] = useState<DbConnectionState>(() => {
+    const p = getSavedProvider();
+    if (p === 'render-api') return getSavedRenderConfig() ? 'connecting' : 'local';
+    return getSavedDbConfig() ? 'connecting' : 'local';
+  });
   const [dbError, setDbError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+
+  const backendCtx: ActiveBackendContext = {
+    provider: dbProvider,
+    supabaseConfig: dbConfig,
+    renderConfig,
+  };
 
   // Persist local cache continuously (offline-safe & zero-latency)
   useEffect(() => {
@@ -236,15 +264,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [theme]);
 
   const pullAllFromCloud = useCallback(
-    async (explicitConfig?: DbConfig | null): Promise<{ ok: boolean; message: string }> => {
-      const client = getSupabaseClient(explicitConfig ?? dbConfig);
-      if (!client) {
+    async (explicitCtx?: ActiveBackendContext): Promise<{ ok: boolean; message: string }> => {
+      const ctx = explicitCtx ?? backendCtx;
+      const res = await unifiedPullAll(ctx);
+      if (!res) {
         setDbState('local');
         return { ok: false, message: 'No cloud database configured.' };
       }
       setDbState('connecting');
       try {
-        const res = await dbPullAll(client);
         if (res.error) {
           setDbState('error');
           setDbError(res.error);
@@ -265,17 +293,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (res.settingsMap.theme) {
           setTheme((prev) => ({ ...prev, ...res.settingsMap.theme }));
         } else {
-          void dbSaveSetting(client, 'theme', theme);
+          void unifiedSaveSetting(ctx, 'theme', theme);
         }
         if (res.settingsMap.billing) {
           setBilling((prev) => ({ ...prev, ...res.settingsMap.billing }));
         } else {
-          void dbSaveSetting(client, 'billing', billing);
+          void unifiedSaveSetting(ctx, 'billing', billing);
         }
         if (res.settingsMap.payments) {
           setPayments((prev) => ({ ...prev, ...res.settingsMap.payments }));
         } else {
-          void dbSaveSetting(client, 'payments', payments);
+          void unifiedSaveSetting(ctx, 'payments', payments);
         }
         setDbState('connected');
         setDbError(null);
@@ -291,13 +319,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return { ok: false, message: msg };
       }
     },
-    [dbConfig]
+    [dbProvider, dbConfig, renderConfig, theme, billing, payments]
   );
 
-  // Auto-connect to Supabase on startup if env vars or saved config exist
+  // Auto-connect on startup if env vars or saved config exist
   useEffect(() => {
-    if (dbConfig) {
-      void pullAllFromCloud(dbConfig);
+    if (
+      (dbProvider === 'supabase' && dbConfig) ||
+      (dbProvider === 'render-api' && renderConfig)
+    ) {
+      void pullAllFromCloud({
+        provider: dbProvider,
+        supabaseConfig: dbConfig,
+        renderConfig,
+      });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -317,47 +352,114 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       resetSupabaseClient();
       saveDbConfig(cleaned);
+      saveProvider('supabase');
+      setDbProvider('supabase');
       setDbConfig(cleaned);
       setDbError(null);
-      await pullAllFromCloud(cleaned);
+      await pullAllFromCloud({
+        provider: 'supabase',
+        supabaseConfig: cleaned,
+        renderConfig,
+      });
       return { ok: true };
     },
-    [pullAllFromCloud]
+    [pullAllFromCloud, renderConfig]
+  );
+
+  const connectRenderDatabase = useCallback(
+    async (config: RenderApiConfig): Promise<{ ok: boolean; error?: string }> => {
+      const cleaned: RenderApiConfig = {
+        apiBaseUrl: config.apiBaseUrl.trim().replace(/\/+$/, ''),
+        apiKey: config.apiKey?.trim() || undefined,
+      };
+      setDbState('connecting');
+      const test = await testRenderApiConnection(cleaned);
+      if (!test.ok) {
+        setDbState('error');
+        setDbError(test.error || 'Could not reach Render PostgreSQL API.');
+        return test;
+      }
+      saveRenderConfig(cleaned);
+      saveProvider('render-api');
+      setDbProvider('render-api');
+      setRenderConfig(cleaned);
+      setDbError(null);
+      await pullAllFromCloud({
+        provider: 'render-api',
+        supabaseConfig: dbConfig,
+        renderConfig: cleaned,
+      });
+      return { ok: true };
+    },
+    [pullAllFromCloud, dbConfig]
+  );
+
+  const switchDbProvider = useCallback(
+    (provider: DatabaseProvider) => {
+      saveProvider(provider);
+      setDbProvider(provider);
+      const hasConfig = provider === 'render-api' ? Boolean(renderConfig) : Boolean(dbConfig);
+      if (hasConfig) {
+        void pullAllFromCloud({
+          provider,
+          supabaseConfig: dbConfig,
+          renderConfig,
+        });
+      } else {
+        setDbState('local');
+        setDbError(null);
+      }
+    },
+    [dbConfig, renderConfig, pullAllFromCloud]
   );
 
   const disconnectDatabase = useCallback(() => {
-    resetSupabaseClient();
-    saveDbConfig(null);
-    setDbConfig(null);
+    if (dbProvider === 'render-api') {
+      saveRenderConfig(null);
+      setRenderConfig(null);
+    } else {
+      resetSupabaseClient();
+      saveDbConfig(null);
+      setDbConfig(null);
+    }
     setDbState('local');
     setDbError(null);
-  }, []);
+  }, [dbProvider]);
 
   const pushAllLocalToCloud = useCallback(async (): Promise<{ ok: boolean; message: string }> => {
-    const client = getSupabaseClient(dbConfig);
-    if (!client) {
-      return { ok: false, message: 'Connect Supabase first.' };
+    const activeReady =
+      (dbProvider === 'supabase' && Boolean(dbConfig)) ||
+      (dbProvider === 'render-api' && Boolean(renderConfig));
+    if (!activeReady) {
+      return { ok: false, message: 'Connect a cloud database first.' };
     }
     try {
+      const ctx: ActiveBackendContext = {
+        provider: dbProvider,
+        supabaseConfig: dbConfig,
+        renderConfig,
+      };
       const realCustomers = customers.filter((c) => !c.isSample);
       const realOrders = orders.filter((o) => !o.isSample);
       const realReservations = reservations.filter((r) => !r.isSample);
       const changedMenu = menuItems.filter((m) => m.isCustom || m.image || m.inStock === false);
 
-      for (const c of realCustomers) await dbUpsertCustomer(client, c);
-      for (const o of realOrders) await dbUpsertOrder(client, o);
-      for (const r of realReservations) await dbUpsertReservation(client, r);
-      for (const m of changedMenu) await dbUpsertMenuItem(client, m);
+      for (const c of realCustomers) await unifiedUpsertCustomer(ctx, c);
+      for (const o of realOrders) await unifiedUpsertOrder(ctx, o);
+      for (const r of realReservations) await unifiedUpsertReservation(ctx, r);
+      for (const m of changedMenu) await unifiedUpsertMenuItem(ctx, m);
       await Promise.all([
-        dbSaveSetting(client, 'theme', theme),
-        dbSaveSetting(client, 'billing', billing),
-        dbSaveSetting(client, 'payments', payments),
+        unifiedSaveSetting(ctx, 'theme', theme),
+        unifiedSaveSetting(ctx, 'billing', billing),
+        unifiedSaveSetting(ctx, 'payments', payments),
       ]);
 
       setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
       return {
         ok: true,
-        message: `Backed up ${realOrders.length} orders, ${realCustomers.length} customers, ${realReservations.length} reservations & settings to PostgreSQL.`,
+        message: `Backed up ${realOrders.length} orders, ${realCustomers.length} customers, ${realReservations.length} reservations & settings to ${
+          dbProvider === 'render-api' ? 'Render PostgreSQL' : 'Supabase PostgreSQL'
+        }.`,
       };
     } catch (err) {
       return {
@@ -365,7 +467,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         message: err instanceof Error ? err.message : 'Push to cloud failed.',
       };
     }
-  }, [dbConfig, customers, orders, reservations, menuItems, theme, billing, payments]);
+  }, [dbProvider, dbConfig, renderConfig, customers, orders, reservations, menuItems, theme, billing, payments]);
 
   const formatPrice = useCallback(
     (amount: number) => `${billing.currencySymbol}${Math.round(amount).toLocaleString('en-IN')}`,
@@ -432,11 +534,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         isCustom: true,
       };
       setMenuItems((prev) => [newItem, ...prev]);
-      const client = getSupabaseClient(dbConfig);
-      if (client) void dbUpsertMenuItem(client, newItem);
+      void unifiedUpsertMenuItem(backendCtx, newItem);
       return newItem;
     },
-    [dbConfig]
+    [dbProvider, dbConfig, renderConfig]
   );
 
   const updateMenuItem = useCallback(
@@ -444,21 +545,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setMenuItems((prev) => {
         const next = prev.map((it) => (it.id === id ? { ...it, ...patch } : it));
         const updated = next.find((it) => it.id === id);
-        const client = getSupabaseClient(dbConfig);
-        if (client && updated) void dbUpsertMenuItem(client, updated);
+        if (updated) void unifiedUpsertMenuItem(backendCtx, updated);
         return next;
       });
     },
-    [dbConfig]
+    [dbProvider, dbConfig, renderConfig]
   );
 
   const deleteMenuItem = useCallback(
     (id: string) => {
       setMenuItems((prev) => prev.filter((it) => it.id !== id));
-      const client = getSupabaseClient(dbConfig);
-      if (client) void dbDeleteMenuItem(client, id);
+      void unifiedDeleteMenuItem(backendCtx, id);
     },
-    [dbConfig]
+    [dbProvider, dbConfig, renderConfig]
   );
 
   const toggleMenuStock = useCallback(
@@ -468,12 +567,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           it.id === id ? { ...it, inStock: it.inStock === false ? true : false } : it
         );
         const updated = next.find((it) => it.id === id);
-        const client = getSupabaseClient(dbConfig);
-        if (client && updated) void dbUpsertMenuItem(client, updated);
+        if (updated) void unifiedUpsertMenuItem(backendCtx, updated);
         return next;
       });
     },
-    [dbConfig]
+    [dbProvider, dbConfig, renderConfig]
   );
 
   const resetMenuToDefault = useCallback(() => {
@@ -490,22 +588,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         address: order.addressOrTable,
         addOrderTotal: order.total,
       });
-      const client = getSupabaseClient(dbConfig);
-      if (client) {
-        void dbUpsertOrder(client, order);
-        void dbUpsertCustomer(client, cust);
-      }
+      void unifiedUpsertOrder(backendCtx, order);
+      void unifiedUpsertCustomer(backendCtx, cust);
     },
-    [dbConfig, upsertCustomerLocally]
+    [dbProvider, dbConfig, renderConfig, upsertCustomerLocally]
   );
 
   const updateOrderStatus = useCallback(
     (orderId: string, status: OrderStatus) => {
       setOrders((prev) => prev.map((o) => (o.orderId === orderId ? { ...o, status } : o)));
-      const client = getSupabaseClient(dbConfig);
-      if (client) void dbUpdateOrderField(client, orderId, { status });
+      void unifiedUpdateOrderField(backendCtx, orderId, { status });
     },
-    [dbConfig]
+    [dbProvider, dbConfig, renderConfig]
   );
 
   const updateOrderPaymentStatus = useCallback(
@@ -513,10 +607,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setOrders((prev) =>
         prev.map((o) => (o.orderId === orderId ? { ...o, paymentStatus } : o))
       );
-      const client = getSupabaseClient(dbConfig);
-      if (client) void dbUpdateOrderField(client, orderId, { payment_status: paymentStatus });
+      void unifiedUpdateOrderField(backendCtx, orderId, { payment_status: paymentStatus });
     },
-    [dbConfig]
+    [dbProvider, dbConfig, renderConfig]
   );
 
   const clearSampleOrders = useCallback(() => {
@@ -530,12 +623,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setCustomers((prev) => {
         const next = prev.map((c) => (normalizePhone(c.phone) === normalized ? { ...c, notes } : c));
         const updated = next.find((c) => normalizePhone(c.phone) === normalized);
-        const client = getSupabaseClient(dbConfig);
-        if (client && updated) void dbUpsertCustomer(client, updated);
+        if (updated) void unifiedUpsertCustomer(backendCtx, updated);
         return next;
       });
     },
-    [dbConfig]
+    [dbProvider, dbConfig, renderConfig]
   );
 
   const clearSampleCustomers = useCallback(() => {
@@ -552,13 +644,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         name: reservation.name,
         addReservation: true,
       });
-      const client = getSupabaseClient(dbConfig);
-      if (client) {
-        void dbUpsertReservation(client, reservation);
-        void dbUpsertCustomer(client, cust);
-      }
+      void unifiedUpsertReservation(backendCtx, reservation);
+      void unifiedUpsertCustomer(backendCtx, cust);
     },
-    [dbConfig, upsertCustomerLocally]
+    [dbProvider, dbConfig, renderConfig, upsertCustomerLocally]
   );
 
   const updateReservationStatus = useCallback(
@@ -566,10 +655,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setReservations((prev) =>
         prev.map((r) => (r.refId === refId ? { ...r, status } : r))
       );
-      const client = getSupabaseClient(dbConfig);
-      if (client) void dbUpdateReservationStatus(client, refId, status);
+      void unifiedUpdateReservationStatus(backendCtx, refId, status);
     },
-    [dbConfig]
+    [dbProvider, dbConfig, renderConfig]
   );
 
   // ---- Settings actions ----
@@ -577,12 +665,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     (patch: Partial<ThemeSettings>) => {
       setTheme((prev) => {
         const next = { ...prev, ...patch };
-        const client = getSupabaseClient(dbConfig);
-        if (client) void dbSaveSetting(client, 'theme', next);
+        void unifiedSaveSetting(backendCtx, 'theme', next);
         return next;
       });
     },
-    [dbConfig]
+    [dbProvider, dbConfig, renderConfig]
   );
 
   const applyThemePreset = useCallback(
@@ -598,24 +685,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     (patch: Partial<BillingSettings>) => {
       setBilling((prev) => {
         const next = { ...prev, ...patch };
-        const client = getSupabaseClient(dbConfig);
-        if (client) void dbSaveSetting(client, 'billing', next);
+        void unifiedSaveSetting(backendCtx, 'billing', next);
         return next;
       });
     },
-    [dbConfig]
+    [dbProvider, dbConfig, renderConfig]
   );
 
   const updatePayments = useCallback(
     (patch: Partial<PaymentSettings>) => {
       setPayments((prev) => {
         const next = { ...prev, ...patch };
-        const client = getSupabaseClient(dbConfig);
-        if (client) void dbSaveSetting(client, 'payments', next);
+        void unifiedSaveSetting(backendCtx, 'payments', next);
         return next;
       });
     },
-    [dbConfig]
+    [dbProvider, dbConfig, renderConfig]
   );
 
   // ---- Backup / Restore ----
@@ -664,10 +749,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         theme,
         billing,
         payments,
+        dbProvider,
         dbState,
         dbError,
         dbConfig,
-        dbUsingEnv: isEnvConfigured(),
+        renderConfig,
+        dbUsingEnv: dbProvider === 'render-api' ? isRenderEnvConfigured() : isEnvConfigured(),
         lastSyncedAt,
         formatPrice,
         addMenuItem,
@@ -688,6 +775,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updateBilling,
         updatePayments,
         connectDatabase,
+        connectRenderDatabase,
+        switchDbProvider,
         disconnectDatabase,
         pullAllFromCloud,
         pushAllLocalToCloud,
