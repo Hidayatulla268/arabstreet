@@ -17,7 +17,8 @@ const DB_CONFIG_KEY = 'arab-street-db-config-v1';
 
 export function getSavedDbConfig(): DbConfig | null {
   const envUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-  const envKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+  const envKey = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    import.meta.env.VITE_SUPABASE_ANON_KEY) as string | undefined;
   if (envUrl && envKey && !envUrl.includes('YOUR_PROJECT_REF')) {
     return { supabaseUrl: envUrl.trim(), supabaseAnonKey: envKey.trim() };
   }
@@ -46,7 +47,8 @@ export function saveDbConfig(config: DbConfig | null) {
 
 export function isEnvConfigured(): boolean {
   const envUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-  const envKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+  const envKey = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    import.meta.env.VITE_SUPABASE_ANON_KEY) as string | undefined;
   return Boolean(envUrl && envKey && !envUrl.includes('YOUR_PROJECT_REF'));
 }
 
