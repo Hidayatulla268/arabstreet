@@ -4,17 +4,41 @@ import {
   DEFAULT_BILLING_SETTINGS,
   DEFAULT_PAYMENT_SETTINGS,
   DEFAULT_THEME_SETTINGS,
+  SAMPLE_CUSTOMERS,
   SAMPLE_ORDERS,
+  SAMPLE_RESERVATIONS,
   THEME_PRESETS,
 } from '../data/defaults';
+import {
+  dbDeleteMenuItem,
+  dbPullAll,
+  dbSaveSetting,
+  dbUpdateOrderField,
+  dbUpdateReservationStatus,
+  dbUpsertCustomer,
+  dbUpsertMenuItem,
+  dbUpsertOrder,
+  dbUpsertReservation,
+  getSavedDbConfig,
+  getSupabaseClient,
+  isEnvConfigured,
+  resetSupabaseClient,
+  saveDbConfig,
+  testSupabaseConnection,
+} from '../lib/supabase';
 import type {
   BillingSettings,
+  CustomerRecord,
+  DbConfig,
+  DbConnectionState,
   ManagedMenuItem,
   NewMenuItemInput,
   OrderStatus,
   PaymentSettings,
   PaymentStatus,
+  ReservationStatus,
   StoreOrder,
+  StoredReservation,
   ThemePresetId,
   ThemeSettings,
 } from '../types/store';
@@ -22,6 +46,8 @@ import type {
 const STORAGE_KEYS = {
   menu: 'arab-street-menu-v2',
   orders: 'arab-street-orders-v2',
+  customers: 'arab-street-customers-v2',
+  reservations: 'arab-street-reservations-v2',
   theme: 'arab-street-theme-v2',
   billing: 'arab-street-billing-v2',
   payments: 'arab-street-payments-v2',
@@ -30,9 +56,16 @@ const STORAGE_KEYS = {
 interface StoreContextValue {
   menuItems: ManagedMenuItem[];
   orders: StoreOrder[];
+  customers: CustomerRecord[];
+  reservations: StoredReservation[];
   theme: ThemeSettings;
   billing: BillingSettings;
   payments: PaymentSettings;
+  dbState: DbConnectionState;
+  dbError: string | null;
+  dbConfig: DbConfig | null;
+  dbUsingEnv: boolean;
+  lastSyncedAt: string | null;
   formatPrice: (amount: number) => string;
   // Menu actions
   addMenuItem: (input: NewMenuItemInput) => ManagedMenuItem;
@@ -45,11 +78,24 @@ interface StoreContextValue {
   updateOrderStatus: (orderId: string, status: OrderStatus) => void;
   updateOrderPaymentStatus: (orderId: string, paymentStatus: PaymentStatus) => void;
   clearSampleOrders: () => void;
+  // Customer CRM actions
+  updateCustomerNote: (phone: string, notes: string) => void;
+  clearSampleCustomers: () => void;
+  // Reservation actions
+  recordReservation: (reservation: StoredReservation) => void;
+  updateReservationStatus: (refId: string, status: ReservationStatus) => void;
   // Settings actions
   updateTheme: (patch: Partial<ThemeSettings>) => void;
   applyThemePreset: (presetId: ThemePresetId) => void;
   updateBilling: (patch: Partial<BillingSettings>) => void;
   updatePayments: (patch: Partial<PaymentSettings>) => void;
+  // Database / Cloud Sync actions
+  connectDatabase: (config: DbConfig) => Promise<{ ok: boolean; error?: string }>;
+  disconnectDatabase: () => void;
+  pullAllFromCloud: () => Promise<{ ok: boolean; message: string }>;
+  pushAllLocalToCloud: () => Promise<{ ok: boolean; message: string }>;
+  exportFullBackupJson: () => string;
+  importFullBackupJson: (jsonText: string) => { ok: boolean; message: string };
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -64,6 +110,10 @@ function loadJson<T>(key: string, fallback: T): T {
   }
 }
 
+function normalizePhone(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim();
+}
+
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [menuItems, setMenuItems] = useState<ManagedMenuItem[]>(() =>
     loadJson<ManagedMenuItem[]>(
@@ -73,6 +123,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
   const [orders, setOrders] = useState<StoreOrder[]>(() =>
     loadJson<StoreOrder[]>(STORAGE_KEYS.orders, SAMPLE_ORDERS)
+  );
+  const [customers, setCustomers] = useState<CustomerRecord[]>(() =>
+    loadJson<CustomerRecord[]>(STORAGE_KEYS.customers, SAMPLE_CUSTOMERS)
+  );
+  const [reservations, setReservations] = useState<StoredReservation[]>(() =>
+    loadJson<StoredReservation[]>(STORAGE_KEYS.reservations, SAMPLE_RESERVATIONS)
   );
   const [theme, setTheme] = useState<ThemeSettings>(() => ({
     ...DEFAULT_THEME_SETTINGS,
@@ -87,11 +143,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     ...loadJson<Partial<PaymentSettings>>(STORAGE_KEYS.payments, {}),
   }));
 
+  const [dbConfig, setDbConfig] = useState<DbConfig | null>(() => getSavedDbConfig());
+  const [dbState, setDbState] = useState<DbConnectionState>(() =>
+    getSavedDbConfig() ? 'connecting' : 'local'
+  );
+  const [dbError, setDbError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+
+  // Persist local cache continuously (offline-safe & zero-latency)
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEYS.menu, JSON.stringify(menuItems));
     } catch {
-      // Browser localStorage quota reached; in-memory photos stay active for this session
+      // Browser quota reached; keep changes in memory and/or sync to cloud DB
     }
   }, [menuItems]);
 
@@ -102,6 +166,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       /* ignore */
     }
   }, [orders]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.customers, JSON.stringify(customers));
+    } catch {
+      /* ignore */
+    }
+  }, [customers]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.reservations, JSON.stringify(reservations));
+    } catch {
+      /* ignore */
+    }
+  }, [reservations]);
 
   useEffect(() => {
     try {
@@ -155,78 +235,413 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [theme]);
 
+  const pullAllFromCloud = useCallback(
+    async (explicitConfig?: DbConfig | null): Promise<{ ok: boolean; message: string }> => {
+      const client = getSupabaseClient(explicitConfig ?? dbConfig);
+      if (!client) {
+        setDbState('local');
+        return { ok: false, message: 'No cloud database configured.' };
+      }
+      setDbState('connecting');
+      try {
+        const res = await dbPullAll(client);
+        if (res.error) {
+          setDbState('error');
+          setDbError(res.error);
+          return { ok: false, message: res.error };
+        }
+        if (res.orders.length > 0) setOrders(res.orders);
+        if (res.customers.length > 0) setCustomers(res.customers);
+        if (res.reservations.length > 0) setReservations(res.reservations);
+        if (res.menuOverrides.length > 0) {
+          setMenuItems((prev) => {
+            const byId = new Map<string, ManagedMenuItem>(prev.map((m) => [m.id, m]));
+            for (const row of res.menuOverrides) {
+              byId.set(row.id, row);
+            }
+            return Array.from(byId.values());
+          });
+        }
+        if (res.settingsMap.theme) setTheme((prev) => ({ ...prev, ...res.settingsMap.theme }));
+        if (res.settingsMap.billing) setBilling((prev) => ({ ...prev, ...res.settingsMap.billing }));
+        if (res.settingsMap.payments) {
+          setPayments((prev) => ({ ...prev, ...res.settingsMap.payments }));
+        }
+        setDbState('connected');
+        setDbError(null);
+        setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+        return {
+          ok: true,
+          message: `Synced ${res.orders.length} orders, ${res.customers.length} customers & ${res.reservations.length} reservations.`,
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Cloud sync failed';
+        setDbState('error');
+        setDbError(msg);
+        return { ok: false, message: msg };
+      }
+    },
+    [dbConfig]
+  );
+
+  // Auto-connect to Supabase on startup if env vars or saved config exist
+  useEffect(() => {
+    if (dbConfig) {
+      void pullAllFromCloud(dbConfig);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const connectDatabase = useCallback(
+    async (config: DbConfig): Promise<{ ok: boolean; error?: string }> => {
+      const cleaned = {
+        supabaseUrl: config.supabaseUrl.trim().replace(/\/+$/, ''),
+        supabaseAnonKey: config.supabaseAnonKey.trim(),
+      };
+      setDbState('connecting');
+      const test = await testSupabaseConnection(cleaned);
+      if (!test.ok) {
+        setDbState('error');
+        setDbError(test.error || 'Could not reach Supabase database.');
+        return test;
+      }
+      resetSupabaseClient();
+      saveDbConfig(cleaned);
+      setDbConfig(cleaned);
+      setDbError(null);
+      await pullAllFromCloud(cleaned);
+      return { ok: true };
+    },
+    [pullAllFromCloud]
+  );
+
+  const disconnectDatabase = useCallback(() => {
+    resetSupabaseClient();
+    saveDbConfig(null);
+    setDbConfig(null);
+    setDbState('local');
+    setDbError(null);
+  }, []);
+
+  const pushAllLocalToCloud = useCallback(async (): Promise<{ ok: boolean; message: string }> => {
+    const client = getSupabaseClient(dbConfig);
+    if (!client) {
+      return { ok: false, message: 'Connect Supabase first.' };
+    }
+    try {
+      const realCustomers = customers.filter((c) => !c.isSample);
+      const realOrders = orders.filter((o) => !o.isSample);
+      const realReservations = reservations.filter((r) => !r.isSample);
+      const changedMenu = menuItems.filter((m) => m.isCustom || m.image || m.inStock === false);
+
+      for (const c of realCustomers) await dbUpsertCustomer(client, c);
+      for (const o of realOrders) await dbUpsertOrder(client, o);
+      for (const r of realReservations) await dbUpsertReservation(client, r);
+      for (const m of changedMenu) await dbUpsertMenuItem(client, m);
+      await Promise.all([
+        dbSaveSetting(client, 'theme', theme),
+        dbSaveSetting(client, 'billing', billing),
+        dbSaveSetting(client, 'payments', payments),
+      ]);
+
+      setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      return {
+        ok: true,
+        message: `Backed up ${realOrders.length} orders, ${realCustomers.length} customers, ${realReservations.length} reservations & settings to PostgreSQL.`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message: err instanceof Error ? err.message : 'Push to cloud failed.',
+      };
+    }
+  }, [dbConfig, customers, orders, reservations, menuItems, theme, billing, payments]);
+
   const formatPrice = useCallback(
     (amount: number) => `${billing.currencySymbol}${Math.round(amount).toLocaleString('en-IN')}`,
     [billing.currencySymbol]
   );
 
-  const addMenuItem = useCallback((input: NewMenuItemInput): ManagedMenuItem => {
-    const id = `custom-${input.category}-${Date.now()}`;
-    const newItem: ManagedMenuItem = {
-      id,
-      ...input,
-      inStock: input.inStock ?? true,
-      isCustom: true,
-    };
-    setMenuItems((prev) => [newItem, ...prev]);
-    return newItem;
-  }, []);
+  // Upsert customer record helper (shared by Orders & Reservations)
+  const upsertCustomerLocally = useCallback(
+    (payload: {
+      phone: string;
+      name: string;
+      address?: string;
+      addOrderTotal?: number;
+      addReservation?: boolean;
+    }): CustomerRecord => {
+      const normalized = normalizePhone(payload.phone);
+      const nowIso = new Date().toISOString();
+      let resulting!: CustomerRecord;
 
-  const updateMenuItem = useCallback((id: string, patch: Partial<ManagedMenuItem>) => {
-    setMenuItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
-  }, []);
+      setCustomers((prev) => {
+        const existing = prev.find((c) => normalizePhone(c.phone) === normalized);
+        if (existing) {
+          resulting = {
+            ...existing,
+            name: payload.name || existing.name,
+            lastAddress: payload.address || existing.lastAddress,
+            totalOrders: existing.totalOrders + (payload.addOrderTotal !== undefined ? 1 : 0),
+            totalSpent: existing.totalSpent + (payload.addOrderTotal ?? 0),
+            totalReservations: existing.totalReservations + (payload.addReservation ? 1 : 0),
+            lastSeenAt: nowIso,
+            isSample: false,
+          };
+          return [resulting, ...prev.filter((c) => normalizePhone(c.phone) !== normalized)];
+        }
+        resulting = {
+          id: `cust-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+          phone: normalized,
+          name: payload.name,
+          email: '',
+          lastAddress: payload.address || '',
+          totalOrders: payload.addOrderTotal !== undefined ? 1 : 0,
+          totalSpent: payload.addOrderTotal ?? 0,
+          totalReservations: payload.addReservation ? 1 : 0,
+          notes: '',
+          lastSeenAt: nowIso,
+          createdAt: nowIso,
+        };
+        return [resulting, ...prev];
+      });
 
-  const deleteMenuItem = useCallback((id: string) => {
-    setMenuItems((prev) => prev.filter((it) => it.id !== id));
-  }, []);
+      return resulting;
+    },
+    []
+  );
 
-  const toggleMenuStock = useCallback((id: string) => {
-    setMenuItems((prev) =>
-      prev.map((it) => (it.id === id ? { ...it, inStock: it.inStock === false ? true : false } : it))
-    );
-  }, []);
+  // ---- Menu actions ----
+  const addMenuItem = useCallback(
+    (input: NewMenuItemInput): ManagedMenuItem => {
+      const id = `custom-${input.category}-${Date.now()}`;
+      const newItem: ManagedMenuItem = {
+        id,
+        ...input,
+        inStock: input.inStock ?? true,
+        isCustom: true,
+      };
+      setMenuItems((prev) => [newItem, ...prev]);
+      const client = getSupabaseClient(dbConfig);
+      if (client) void dbUpsertMenuItem(client, newItem);
+      return newItem;
+    },
+    [dbConfig]
+  );
+
+  const updateMenuItem = useCallback(
+    (id: string, patch: Partial<ManagedMenuItem>) => {
+      setMenuItems((prev) => {
+        const next = prev.map((it) => (it.id === id ? { ...it, ...patch } : it));
+        const updated = next.find((it) => it.id === id);
+        const client = getSupabaseClient(dbConfig);
+        if (client && updated) void dbUpsertMenuItem(client, updated);
+        return next;
+      });
+    },
+    [dbConfig]
+  );
+
+  const deleteMenuItem = useCallback(
+    (id: string) => {
+      setMenuItems((prev) => prev.filter((it) => it.id !== id));
+      const client = getSupabaseClient(dbConfig);
+      if (client) void dbDeleteMenuItem(client, id);
+    },
+    [dbConfig]
+  );
+
+  const toggleMenuStock = useCallback(
+    (id: string) => {
+      setMenuItems((prev) => {
+        const next = prev.map((it) =>
+          it.id === id ? { ...it, inStock: it.inStock === false ? true : false } : it
+        );
+        const updated = next.find((it) => it.id === id);
+        const client = getSupabaseClient(dbConfig);
+        if (client && updated) void dbUpsertMenuItem(client, updated);
+        return next;
+      });
+    },
+    [dbConfig]
+  );
 
   const resetMenuToDefault = useCallback(() => {
     setMenuItems(MENU_ITEMS.map((item) => ({ ...item, inStock: true })));
   }, []);
 
-  const recordOrder = useCallback((order: StoreOrder) => {
-    setOrders((prev) => [order, ...prev]);
-  }, []);
+  // ---- Order actions ----
+  const recordOrder = useCallback(
+    (order: StoreOrder) => {
+      setOrders((prev) => [order, ...prev]);
+      const cust = upsertCustomerLocally({
+        phone: order.customerPhone,
+        name: order.customerName,
+        address: order.addressOrTable,
+        addOrderTotal: order.total,
+      });
+      const client = getSupabaseClient(dbConfig);
+      if (client) {
+        void dbUpsertOrder(client, order);
+        void dbUpsertCustomer(client, cust);
+      }
+    },
+    [dbConfig, upsertCustomerLocally]
+  );
 
-  const updateOrderStatus = useCallback((orderId: string, status: OrderStatus) => {
-    setOrders((prev) => prev.map((o) => (o.orderId === orderId ? { ...o, status } : o)));
-  }, []);
+  const updateOrderStatus = useCallback(
+    (orderId: string, status: OrderStatus) => {
+      setOrders((prev) => prev.map((o) => (o.orderId === orderId ? { ...o, status } : o)));
+      const client = getSupabaseClient(dbConfig);
+      if (client) void dbUpdateOrderField(client, orderId, { status });
+    },
+    [dbConfig]
+  );
 
   const updateOrderPaymentStatus = useCallback(
     (orderId: string, paymentStatus: PaymentStatus) => {
       setOrders((prev) =>
         prev.map((o) => (o.orderId === orderId ? { ...o, paymentStatus } : o))
       );
+      const client = getSupabaseClient(dbConfig);
+      if (client) void dbUpdateOrderField(client, orderId, { payment_status: paymentStatus });
     },
-    []
+    [dbConfig]
   );
 
   const clearSampleOrders = useCallback(() => {
     setOrders((prev) => prev.filter((o) => !o.isSample));
   }, []);
 
-  const updateTheme = useCallback((patch: Partial<ThemeSettings>) => {
-    setTheme((prev) => ({ ...prev, ...patch }));
+  // ---- Customer CRM actions ----
+  const updateCustomerNote = useCallback(
+    (phone: string, notes: string) => {
+      const normalized = normalizePhone(phone);
+      setCustomers((prev) => {
+        const next = prev.map((c) => (normalizePhone(c.phone) === normalized ? { ...c, notes } : c));
+        const updated = next.find((c) => normalizePhone(c.phone) === normalized);
+        const client = getSupabaseClient(dbConfig);
+        if (client && updated) void dbUpsertCustomer(client, updated);
+        return next;
+      });
+    },
+    [dbConfig]
+  );
+
+  const clearSampleCustomers = useCallback(() => {
+    setCustomers((prev) => prev.filter((c) => !c.isSample));
+    setReservations((prev) => prev.filter((r) => !r.isSample));
   }, []);
 
-  const applyThemePreset = useCallback((presetId: ThemePresetId) => {
-    const preset = THEME_PRESETS.find((p) => p.id === presetId);
-    if (!preset) return;
-    setTheme((prev) => ({ ...prev, presetId, ...preset.colors }));
-  }, []);
+  // ---- Reservation actions ----
+  const recordReservation = useCallback(
+    (reservation: StoredReservation) => {
+      setReservations((prev) => [reservation, ...prev]);
+      const cust = upsertCustomerLocally({
+        phone: reservation.phone,
+        name: reservation.name,
+        addReservation: true,
+      });
+      const client = getSupabaseClient(dbConfig);
+      if (client) {
+        void dbUpsertReservation(client, reservation);
+        void dbUpsertCustomer(client, cust);
+      }
+    },
+    [dbConfig, upsertCustomerLocally]
+  );
 
-  const updateBilling = useCallback((patch: Partial<BillingSettings>) => {
-    setBilling((prev) => ({ ...prev, ...patch }));
-  }, []);
+  const updateReservationStatus = useCallback(
+    (refId: string, status: ReservationStatus) => {
+      setReservations((prev) =>
+        prev.map((r) => (r.refId === refId ? { ...r, status } : r))
+      );
+      const client = getSupabaseClient(dbConfig);
+      if (client) void dbUpdateReservationStatus(client, refId, status);
+    },
+    [dbConfig]
+  );
 
-  const updatePayments = useCallback((patch: Partial<PaymentSettings>) => {
-    setPayments((prev) => ({ ...prev, ...patch }));
+  // ---- Settings actions ----
+  const updateTheme = useCallback(
+    (patch: Partial<ThemeSettings>) => {
+      setTheme((prev) => {
+        const next = { ...prev, ...patch };
+        const client = getSupabaseClient(dbConfig);
+        if (client) void dbSaveSetting(client, 'theme', next);
+        return next;
+      });
+    },
+    [dbConfig]
+  );
+
+  const applyThemePreset = useCallback(
+    (presetId: ThemePresetId) => {
+      const preset = THEME_PRESETS.find((p) => p.id === presetId);
+      if (!preset) return;
+      updateTheme({ presetId, ...preset.colors });
+    },
+    [updateTheme]
+  );
+
+  const updateBilling = useCallback(
+    (patch: Partial<BillingSettings>) => {
+      setBilling((prev) => {
+        const next = { ...prev, ...patch };
+        const client = getSupabaseClient(dbConfig);
+        if (client) void dbSaveSetting(client, 'billing', next);
+        return next;
+      });
+    },
+    [dbConfig]
+  );
+
+  const updatePayments = useCallback(
+    (patch: Partial<PaymentSettings>) => {
+      setPayments((prev) => {
+        const next = { ...prev, ...patch };
+        const client = getSupabaseClient(dbConfig);
+        if (client) void dbSaveSetting(client, 'payments', next);
+        return next;
+      });
+    },
+    [dbConfig]
+  );
+
+  // ---- Backup / Restore ----
+  const exportFullBackupJson = useCallback(() => {
+    return JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        app: 'Arab Street — The Family Restaurant',
+        version: 2,
+        orders,
+        customers,
+        reservations,
+        menuItems,
+        theme,
+        billing,
+        payments,
+      },
+      null,
+      2
+    );
+  }, [orders, customers, reservations, menuItems, theme, billing, payments]);
+
+  const importFullBackupJson = useCallback((jsonText: string) => {
+    try {
+      const data = JSON.parse(jsonText);
+      if (Array.isArray(data.orders)) setOrders(data.orders);
+      if (Array.isArray(data.customers)) setCustomers(data.customers);
+      if (Array.isArray(data.reservations)) setReservations(data.reservations);
+      if (Array.isArray(data.menuItems)) setMenuItems(data.menuItems);
+      if (data.theme) setTheme((prev) => ({ ...prev, ...data.theme }));
+      if (data.billing) setBilling((prev) => ({ ...prev, ...data.billing }));
+      if (data.payments) setPayments((prev) => ({ ...prev, ...data.payments }));
+      return { ok: true, message: 'Backup restored successfully!' };
+    } catch {
+      return { ok: false, message: 'Invalid backup JSON file.' };
+    }
   }, []);
 
   return (
@@ -234,9 +649,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       value={{
         menuItems,
         orders,
+        customers,
+        reservations,
         theme,
         billing,
         payments,
+        dbState,
+        dbError,
+        dbConfig,
+        dbUsingEnv: isEnvConfigured(),
+        lastSyncedAt,
         formatPrice,
         addMenuItem,
         updateMenuItem,
@@ -247,10 +669,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updateOrderStatus,
         updateOrderPaymentStatus,
         clearSampleOrders,
+        updateCustomerNote,
+        clearSampleCustomers,
+        recordReservation,
+        updateReservationStatus,
         updateTheme,
         applyThemePreset,
         updateBilling,
         updatePayments,
+        connectDatabase,
+        disconnectDatabase,
+        pullAllFromCloud,
+        pushAllLocalToCloud,
+        exportFullBackupJson,
+        importFullBackupJson,
       }}
     >
       {children}

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Calendar, CheckCircle2, Clock, Users, X } from 'lucide-react';
 import { RESTAURANT_CONFIG } from '../data/restaurant';
+import { useStore } from '../context/StoreContext';
 import type { ReservationRecord } from '../types/order';
 import { ArabStreetCrest } from './Ornaments';
 
@@ -28,6 +29,7 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
   initialSpaceId,
   onClose,
 }) => {
+  const { recordReservation } = useStore();
   const today = new Date().toISOString().split('T')[0];
   const [spaceId, setSpaceId] = useState(initialSpaceId || 'private-majlis');
   const [date, setDate] = useState(today);
@@ -57,8 +59,9 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
       return;
     }
     setError('');
-    setConfirmed({
-      refId: `MJ-${Math.floor(10000 + Math.random() * 89999)}`,
+    const refId = `MJ-${Math.floor(10000 + Math.random() * 89999)}`;
+    const record: ReservationRecord = {
+      refId,
       spaceName: selectedSpace.name,
       date,
       timeSlot,
@@ -67,7 +70,13 @@ export const ReservationModal: React.FC<ReservationModalProps> = ({
       name: name.trim(),
       phone: phone.trim(),
       requests: requests.trim(),
+    };
+    recordReservation({
+      ...record,
+      status: 'confirmed',
+      createdAtIso: new Date().toISOString(),
     });
+    setConfirmed(record);
   };
 
   const resetAndClose = () => {

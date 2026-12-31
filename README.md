@@ -93,9 +93,29 @@ This repository includes a ready-to-use [`render.yaml`](./render.yaml) Blueprint
 
 ---
 
-## Important Note About Persistence & Payments
-- This app stores menu edits, theme/billing settings, orders, and uploaded dish photos in browser `localStorage` so it runs cleanly as a zero-backend static site on Render.
-- Online card/UPI payment authorization runs in demo mode (no real money is charged). To sync orders across devices and process real transactions in production, connect a backend database (e.g., Supabase/Firebase) and a live payment gateway (e.g., Razorpay/Stripe).
+## Production Database Setup (Supabase PostgreSQL — Free & Always Online)
+
+Because the app deploys as a **Render Static Site** (`runtime: static`), it **never sleeps after 15 minutes** and loads instantly 24/7. Connecting a free **Supabase PostgreSQL** database adds permanent cross-device storage for:
+- **Past orders & payment history** (`orders` table)
+- **Customer CRM directory** (`customers` table — auto-populated from every order & reservation with lifetime spend, order count, VIP status, notes & CSV export)
+- **Table & Majlis reservations** (`reservations` table)
+- **Menu edits, new dishes, stock toggles & uploaded photos** (`menu_items` table)
+- **Website theme, billing style & payment settings** (`site_settings` table)
+
+### 3-Step Setup
+1. Create a free project at [supabase.com](https://supabase.com/).
+2. In **SQL Editor**, paste and run [`supabase/schema.sql`](./supabase/schema.sql).
+3. Either:
+   - Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in **Render → Static Site → Environment** (or local `.env` copied from `.env.example`) and redeploy, **or**
+   - Paste them directly inside **Owner Dashboard → Database & Backup** and click **Test & Connect Database**.
+
+> Until Supabase is connected, the site automatically persists data in local browser storage and provides one-click **JSON Backup / Restore** plus **Sync Local Data to Cloud** once connected.
+
+---
+
+## Important Note About Payments & Security
+- Online card/UPI payment authorization runs in demo mode (no real money is charged). For live production payments, plug in a payment gateway such as Razorpay/Stripe with server-side webhook verification.
+- The included `supabase/schema.sql` enables anonymous read/write RLS policies so the static storefront can work without forcing customer logins. For strict production security, add **Supabase Auth** policies restricting owner reads/writes (`customers`, `orders`, `menu_items`, `site_settings`) to authenticated admin accounts.
 - Restaurant contact placeholders can be edited either inside the **Owner Dashboard → Website Style & Pay** or directly in `src/data/defaults.ts` and `src/data/restaurant.ts`.
 
 ---

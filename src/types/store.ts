@@ -149,3 +149,42 @@ export type ManagedMenuItem = MenuItem & {
   inStock?: boolean;
   isCustom?: boolean;
 };
+
+export interface CustomerRecord {
+  id: string;
+  phone: string;
+  name: string;
+  email?: string;
+  lastAddress: string;
+  totalOrders: number;
+  totalSpent: number;
+  totalReservations: number;
+  notes: string;
+  lastSeenAt: string;
+  createdAt: string;
+  isSample?: boolean;
+}
+
+export type ReservationStatus = 'confirmed' | 'seated' | 'completed' | 'cancelled';
+
+export interface StoredReservation {
+  refId: string;
+  spaceName: string;
+  date: string;
+  timeSlot: string;
+  guests: number;
+  occasion: string;
+  name: string;
+  phone: string;
+  requests: string;
+  status: ReservationStatus;
+  createdAtIso: string;
+  isSample?: boolean;
+}
+
+export interface DbConfig {
+  supabaseUrl: string;
+  supabaseAnonKey: string;
+}
+
+export type DbConnectionState = 'local' | 'connecting' | 'connected' | 'error';

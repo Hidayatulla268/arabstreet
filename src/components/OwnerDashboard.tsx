@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Calendar,
   Camera,
   Check,
   CheckCircle2,
   Clock,
   CreditCard,
+  Database,
   Download,
   Eye,
   LayoutDashboard,
@@ -17,6 +19,7 @@ import {
   Search,
   ShoppingBag,
   Trash2,
+  Users,
   UtensilsCrossed,
   X,
 } from 'lucide-react';
@@ -36,8 +39,17 @@ import type {
 import { ArabStreetCrest, DietaryBadge } from './Ornaments';
 import { InvoiceReceipt } from './InvoiceReceipt';
 import { DishPhotoPicker } from './DishPhotoPicker';
+import { CustomersTab, DatabaseTab, ReservationsTab } from './OwnerDataTabs';
 
-type OwnerTab = 'overview' | 'orders' | 'menu' | 'billing' | 'style';
+type OwnerTab =
+  | 'overview'
+  | 'orders'
+  | 'customers'
+  | 'reservations'
+  | 'menu'
+  | 'billing'
+  | 'style'
+  | 'database';
 
 interface OwnerDashboardProps {
   open: boolean;
@@ -57,6 +69,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
   const {
     menuItems,
     orders,
+    customers,
+    reservations,
+    dbState,
     theme,
     billing,
     payments,
@@ -410,7 +425,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
               {theme.restaurantName} · Owner Console
             </div>
             <div className="text-[10px] uppercase tracking-[0.2em] text-white/55 hidden sm:block">
-              Live Sync Enabled · Changes reflect immediately on your website
+              {dbState === 'connected'
+                ? 'PostgreSQL Cloud Database Connected · Live Sync Active'
+                : 'Local Persistent Storage · Connect Supabase in Database tab'}
             </div>
           </div>
         </div>
@@ -442,10 +459,17 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
         >
           {([
             { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-            { id: 'orders', label: `Orders & Payments (${orders.length})`, icon: ShoppingBag },
+            { id: 'orders', label: `Orders & Pay (${orders.length})`, icon: ShoppingBag },
+            { id: 'customers', label: `Customers (${customers.length})`, icon: Users },
+            { id: 'reservations', label: `Reservations (${reservations.length})`, icon: Calendar },
             { id: 'menu', label: `Menu Items (${menuItems.length})`, icon: UtensilsCrossed },
             { id: 'billing', label: 'Billing Style & Taxes', icon: Receipt },
             { id: 'style', label: 'Website Style & Pay', icon: Palette },
+            {
+              id: 'database',
+              label: dbState === 'connected' ? 'Database (Live)' : 'Database & Backup',
+              icon: Database,
+            },
           ] as const).map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -812,6 +836,15 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
                 )}
               </>
             )}
+
+            {/* ==================== CUSTOMERS CRM TAB ==================== */}
+            {activeTab === 'customers' && <CustomersTab flash={flash} />}
+
+            {/* ==================== RESERVATIONS TAB ==================== */}
+            {activeTab === 'reservations' && <ReservationsTab flash={flash} />}
+
+            {/* ==================== CLOUD DATABASE & BACKUP TAB ==================== */}
+            {activeTab === 'database' && <DatabaseTab flash={flash} />}
 
             {/* ==================== MENU MANAGER TAB ==================== */}
             {activeTab === 'menu' && (
