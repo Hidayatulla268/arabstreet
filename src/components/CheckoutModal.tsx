@@ -18,6 +18,11 @@ import {
   X,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import {
+  dbCheckPublicOrderStatus,
+  dbCreateRazorpayOrder,
+  getSupabaseClient,
+} from '../lib/supabase';
 import { printInvoice } from '../utils/printBill';
 import type { CartItem, OrderMode, SpiceLevel } from '../types/order';
 import type { PaymentMethod, PaymentStatus, StoreOrder } from '../types/store';
@@ -61,7 +66,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   activeOrder,
   onStartNewOrder,
 }) => {
-  const { billing, payments, theme, formatPrice } = useStore();
+  const { billing, payments, theme, formatPrice, dbProvider, dbConfig } = useStore();
 
   const availableMethods: { id: PaymentMethod; label: string; sub: string; icon: typeof Smartphone }[] = [];
   if (payments.upiEnabled) {
@@ -85,7 +90,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [addressOrTable, setAddressOrTable] = useState('');
+  const [liveStatus, setLiveStatus] = useState<{
+    status?: StoreOrder['status'];
+    paymentStatus?: PaymentStatus;
+    transactionRef?: string;
+  } | null>(null);
+  const [rzpStatusMsg, setRzpStatusMsg] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
     availableMethods[0]?.id ?? 'upi'
   );
@@ -108,8 +120,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   }, [orderMode, payments]);
 
   useEffect(() => {
-    if (!activeOrder) return;
-    // Scroll confirmation modal cleanly to top so mobile users immediately see Order Completed!
+    if (!activeOrder) {
+      setLiveStatus(null);
+      setRzpStatusMsg(null);
+      return;
+    }
+    // Scroll confirmation modal cleanly to top so mobile users immediately see status!
     modalRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     setProgressStep(0);
     const t1 = window.setTimeout(() => setProgressStep(1), 2200);
@@ -119,6 +135,108 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       window.clearTimeout(t2);
     };
   }, [activeOrder]);
+
+  // Poll safe public order status RPC every 4s while payment is pending
+  // so customer's screen flips to "Order Confirmed · Payment Verified" the instant
+  // Razorpay webhook OR the Owner marks the order Paid!
+  useEffect(() => {
+    if (!activeOrder || dbProvider !== 'supabase' || !dbConfig) return;
+    const currentPayStatus = liveStatus?.paymentStatus ?? activeOrder.paymentStatus;
+    if (currentPayStatus === 'paid' || currentPayStatus === 'refunded') return;
+    const client = getSupabaseClient(dbConfig);
+    if (!client) return;
+
+    let cancelled = false;
+    const checkNow = async () => {
+      const res = await dbCheckPublicOrderStatus(
+        client,
+        activeOrder.orderId,
+        activeOrder.customerPhone
+      );
+      if (!cancelled && res) {
+        setLiveStatus(res);
+      }
+    };
+    const intervalId = window.setInterval(() => {
+      void checkNow();
+    }, 4000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [activeOrder, liveStatus?.paymentStatus, dbProvider, dbConfig]);
+
+  const displayedOrder: StoreOrder | null = activeOrder
+    ? {
+        ...activeOrder,
+        status: liveStatus?.status ?? activeOrder.status,
+        paymentStatus: liveStatus?.paymentStatus ?? activeOrder.paymentStatus,
+        transactionRef: liveStatus?.transactionRef || activeOrder.transactionRef,
+      }
+    : null;
+
+  const launchRazorpayCheckout = async (order: StoreOrder) => {
+    if (dbProvider !== 'supabase' || !dbConfig) return;
+    const client = getSupabaseClient(dbConfig);
+    if (!client) return;
+    setRzpStatusMsg('Opening secure Razorpay checkout…');
+    const created = await dbCreateRazorpayOrder(client, order.orderId, order.customerPhone);
+    if (!created.ok || !created.keyId || !created.razorpayOrderId) {
+      setRzpStatusMsg(
+        'Bill generated as Pending. Razorpay live keys are not yet configured on the server — you can also pay via UPI or at the counter.'
+      );
+      return;
+    }
+
+    // Load Razorpay Checkout script once
+    const loaded = await new Promise<boolean>((resolve) => {
+      if ((window as unknown as { Razorpay?: unknown }).Razorpay) return resolve(true);
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+      document.body.appendChild(script);
+    });
+    if (!loaded) {
+      setRzpStatusMsg('Could not load Razorpay popup. Check internet connection or pay via Direct UPI.');
+      return;
+    }
+
+    const RazorpayCtor = (window as unknown as {
+      Razorpay: new (opts: Record<string, unknown>) => { open: () => void };
+    }).Razorpay;
+
+    const rzp = new RazorpayCtor({
+      key: created.keyId,
+      amount: created.amount,
+      currency: created.currency || 'INR',
+      name: created.name || theme.restaurantName,
+      description: created.description || `Order ${order.orderId}`,
+      order_id: created.razorpayOrderId,
+      prefill: created.prefill,
+      notes: { order_id: order.orderId },
+      theme: { color: theme.accent || '#D4AF5A' },
+      handler: (response: { razorpay_payment_id?: string }) => {
+        setRzpStatusMsg('Payment received! Verifying with Razorpay…');
+        if (response?.razorpay_payment_id) {
+          setLiveStatus((prev) => ({
+            ...prev,
+            transactionRef: response.razorpay_payment_id,
+          }));
+        }
+        window.setTimeout(async () => {
+          const check = await dbCheckPublicOrderStatus(client, order.orderId, order.customerPhone);
+          if (check) setLiveStatus(check);
+        }, 1800);
+      },
+      modal: {
+        ondismiss: () => {
+          setRzpStatusMsg('Payment not completed yet. Your bill remains saved as PENDING.');
+        },
+      },
+    });
+    rzp.open();
+  };
 
   if (!open) return null;
 
@@ -186,6 +304,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         transactionRef,
         customerName: name.trim(),
         customerPhone: phone.trim(),
+        customerEmail: email.trim(),
         addressOrTable:
           addressOrTable.trim() ||
           (orderMode === 'pickup' ? 'Self-Pickup at Reception Desk' : 'Assigned at Host Desk'),
@@ -204,6 +323,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       };
       setProcessing(false);
       onPlaceOrder(order);
+      if (paymentMethod === 'razorpay') {
+        void launchRazorpayCheckout(order);
+      }
     }, paymentMethod === 'cod' || paymentMethod === 'table' ? 120 : 350);
   };
 
@@ -227,48 +349,111 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           <X className="w-4 h-4" />
         </button>
 
-        {activeOrder ? (
+        {displayedOrder ? (
           <div className="p-6 sm:p-9 space-y-6">
             <div className="text-center space-y-2">
               <ArabStreetCrest className="w-11 h-11 mx-auto" />
-              <div className="inline-flex items-center gap-1.5 px-4 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[11px] font-semibold uppercase tracking-widest">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                Order Confirmed · {activeOrder.paymentStatus === 'paid' ? 'Payment Verified' : 'Pay Later'}
-              </div>
-              <h3 className="font-display text-2xl sm:text-3xl uppercase tracking-wide pt-1" style={{ color: theme.accentBright }}>
-                {theme.content.checkoutDoneTitle}
-              </h3>
-              <p className="text-xs text-white/75">
-                Live synced with the Owner Dashboard · Order ID{' '}
-                <span className="font-mono font-bold" style={{ color: theme.accentBright }}>
-                  {activeOrder.orderId}
-                </span>
-              </p>
+              {displayedOrder.paymentStatus === 'paid' ? (
+                <>
+                  <div className="inline-flex items-center gap-1.5 px-4 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[11px] font-semibold uppercase tracking-widest">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Payment Verified · Order Confirmed
+                  </div>
+                  <h3 className="font-display text-2xl sm:text-3xl uppercase tracking-wide pt-1" style={{ color: theme.accentBright }}>
+                    {theme.content.checkoutDoneTitle}
+                  </h3>
+                  <p className="text-xs text-white/75">
+                    {displayedOrder.customerEmail
+                      ? `Confirmation bill emailed to ${displayedOrder.customerEmail} · `
+                      : ''}
+                    Order ID{' '}
+                    <span className="font-mono font-bold" style={{ color: theme.accentBright }}>
+                      {displayedOrder.orderId}
+                    </span>
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="inline-flex items-center gap-1.5 px-4 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[11px] font-semibold uppercase tracking-widest">
+                    <Clock className="w-3.5 h-3.5" />
+                    {displayedOrder.paymentMethod === 'cod' || displayedOrder.paymentMethod === 'table'
+                      ? 'Bill Generated · Payment Pending at Counter/Table'
+                      : 'Bill Generated · Awaiting Payment Confirmation'}
+                  </div>
+                  <h3 className="font-display text-2xl sm:text-3xl uppercase tracking-wide pt-1" style={{ color: theme.accentBright }}>
+                    Bill Ready · Not Yet Paid
+                  </h3>
+                  <p className="text-xs text-white/75">
+                    Order ID{' '}
+                    <span className="font-mono font-bold" style={{ color: theme.accentBright }}>
+                      {displayedOrder.orderId}
+                    </span>{' '}
+                    · This page updates automatically to <strong>Order Confirmed</strong> the moment
+                    {displayedOrder.paymentMethod === 'razorpay'
+                      ? ' Razorpay verifies your payment'
+                      : ' the restaurant confirms your payment'}
+                    {displayedOrder.customerEmail ? `, and we'll email ${displayedOrder.customerEmail}.` : '.'}
+                  </p>
+                  {rzpStatusMsg && (
+                    <p className="text-[11px] text-[#F0D58C] bg-black/30 border border-[#D4AF5A]/35 px-3 py-2 rounded-xl inline-block mt-1">
+                      {rzpStatusMsg}
+                    </p>
+                  )}
+                  {displayedOrder.paymentMethod === 'razorpay' && (
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => void launchRazorpayCheckout(displayedOrder)}
+                        className="px-6 py-2.5 rounded-full text-[#031E19] font-bold text-xs uppercase tracking-wider cursor-pointer shadow-lg"
+                        style={{
+                          background: `linear-gradient(90deg, ${theme.accent}, ${theme.accentBright})`,
+                        }}
+                      >
+                        Pay {formatPrice(displayedOrder.total)} via Razorpay
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
 
-            {/* Live Progress */}
+            {/* Live Progress (shown as confirmed only when paid) */}
             <div className="no-print rounded-2xl p-4 bg-black/30 border border-white/12">
               <div className="flex items-center justify-between text-xs text-white/70 mb-3.5">
                 <span className="uppercase tracking-widest font-semibold" style={{ color: theme.accentBright }}>
-                  Kitchen Progress
+                  {displayedOrder.paymentStatus === 'paid' ? 'Kitchen Progress' : 'Order Status'}
                 </span>
                 <span className="inline-flex items-center gap-1 text-white">
-                  <Clock className="w-3.5 h-3.5" style={{ color: theme.accentBright }} />~{activeOrder.estimatedMinutes} mins
+                  <Clock className="w-3.5 h-3.5" style={{ color: theme.accentBright }} />~{displayedOrder.estimatedMinutes} mins
                 </span>
               </div>
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { icon: CheckCircle2, label: 'Order Accepted' },
-                  { icon: Flame, label: 'On Charcoal Grill' },
-                  { icon: ChefHat, label: activeOrder.mode === 'delivery' ? 'Royal Packing' : 'Plating Fresh' },
-                ].map((step, i) => {
+                  {
+                    icon: displayedOrder.paymentStatus === 'paid' ? CheckCircle2 : Clock,
+                    label:
+                      displayedOrder.paymentStatus === 'paid'
+                        ? 'Payment Confirmed'
+                        : 'Awaiting Confirmation',
+                    active: true,
+                  },
+                  {
+                    icon: Flame,
+                    label: 'On Charcoal Grill',
+                    active: displayedOrder.paymentStatus === 'paid' && progressStep >= 1,
+                  },
+                  {
+                    icon: ChefHat,
+                    label: displayedOrder.mode === 'delivery' ? 'Royal Packing' : 'Plating Fresh',
+                    active: displayedOrder.paymentStatus === 'paid' && progressStep >= 2,
+                  },
+                ].map((step) => {
                   const Icon = step.icon;
-                  const done = i <= progressStep;
                   return (
                     <div
                       key={step.label}
                       className={`rounded-xl p-2.5 text-center border transition-all duration-500 ${
-                        done
+                        step.active
                           ? 'bg-white/12 border-[#D4AF5A]/60 text-[#F0D58C]'
                           : 'bg-black/20 border-white/10 text-white/40'
                       }`}
@@ -282,17 +467,17 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             </div>
 
             {/* Styled Invoice synced with Owner's Billing Style */}
-            <InvoiceReceipt order={activeOrder} billing={billing} theme={theme} />
+            <InvoiceReceipt order={displayedOrder} billing={billing} theme={theme} />
 
             <div className="no-print flex flex-wrap gap-3 justify-center">
               <button
-                onClick={() => printInvoice(activeOrder, billing, theme)}
+                onClick={() => printInvoice(displayedOrder, billing, theme)}
                 className="inline-flex items-center gap-1.5 px-6 py-3 rounded-full border border-white/25 text-white hover:bg-white/10 text-xs font-semibold uppercase tracking-widest cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" /> Print Bill
               </button>
               <button
-                onClick={() => printInvoice(activeOrder, billing, theme, 'thermal-pos')}
+                onClick={() => printInvoice(displayedOrder, billing, theme, 'thermal-pos')}
                 className="inline-flex items-center gap-1.5 px-5 py-3 rounded-full border border-[#D4AF5A]/45 text-[#F0D58C] hover:bg-white/10 text-xs font-semibold uppercase tracking-widest cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" /> 80mm POS
@@ -340,6 +525,19 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   className="w-full px-4 py-2.5 rounded-xl bg-black/30 border border-white/20 text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-[#F0D58C]"
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-medium text-white/85 block mb-1">
+                Email Address (optional — for bill &amp; order confirmation email)
+              </label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="w-full px-4 py-2.5 rounded-xl bg-black/30 border border-white/20 text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-[#F0D58C]"
+              />
             </div>
 
             <div>

@@ -197,6 +197,7 @@ export async function dbUpsertOrder(client: SupabaseClient, o: StoreOrder) {
     order_id: o.orderId,
     customer_phone: o.customerPhone,
     customer_name: o.customerName,
+    customer_email: o.customerEmail || '',
     address_or_table: o.addressOrTable,
     mode: o.mode,
     status: o.status,
@@ -226,6 +227,78 @@ export async function dbUpdateOrderField(
   patch: { status?: OrderStatus; payment_status?: PaymentStatus }
 ) {
   return client.from('orders').update(patch).eq('order_id', orderId);
+}
+
+/**
+ * Safe public order status check: returns ONLY status/payment_status/transaction_ref
+ * when both order_id and customer phone match.
+ */
+export async function dbCheckPublicOrderStatus(
+  client: SupabaseClient,
+  orderId: string,
+  phone: string
+): Promise<{ status?: OrderStatus; paymentStatus?: PaymentStatus; transactionRef?: string } | null> {
+  const { data, error } = await client.rpc('get_public_order_status', {
+    p_order_id: orderId,
+    p_phone: phone,
+  });
+  if (error || !Array.isArray(data) || data.length === 0) return null;
+  const row = data[0] as Record<string, unknown>;
+  return {
+    status: row.status as OrderStatus,
+    paymentStatus: row.payment_status as PaymentStatus,
+    transactionRef: String(row.transaction_ref || ''),
+  };
+}
+
+/**
+ * Calls the send-order-email Edge Function (safe server-side email sender).
+ */
+export async function dbTriggerOrderEmail(
+  client: SupabaseClient,
+  orderId: string,
+  kind: 'order_placed' | 'payment_confirmed',
+  phone?: string
+) {
+  try {
+    return await client.functions.invoke('send-order-email', {
+      body: { orderId, kind, phone },
+    });
+  } catch (err) {
+    console.warn('[Arab Street] Order email trigger skipped:', err);
+    return null;
+  }
+}
+
+/**
+ * Requests a server-verified Razorpay Order ID from the razorpay-create-order Edge Function.
+ */
+export async function dbCreateRazorpayOrder(
+  client: SupabaseClient,
+  orderId: string,
+  phone: string
+): Promise<{
+  ok: boolean;
+  keyId?: string;
+  razorpayOrderId?: string;
+  amount?: number;
+  currency?: string;
+  name?: string;
+  description?: string;
+  prefill?: { name?: string; contact?: string; email?: string };
+  error?: string;
+}> {
+  try {
+    const { data, error } = await client.functions.invoke('razorpay-create-order', {
+      body: { orderId, phone },
+    });
+    if (error || !data?.ok) {
+      return { ok: false, error: error?.message || data?.error || 'Razorpay checkout unavailable.' };
+    }
+    return data;
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Razorpay unavailable.' };
+  }
 }
 
 export async function dbUpsertReservation(client: SupabaseClient, r: StoredReservation) {
@@ -397,6 +470,7 @@ export async function dbPullAll(client: SupabaseClient) {
     transactionRef: String(row.transaction_ref || ''),
     customerName: String(row.customer_name),
     customerPhone: String(row.customer_phone),
+    customerEmail: String(row.customer_email || ''),
     addressOrTable: String(row.address_or_table || ''),
     spiceLevel: row.spice_level || 'Medium',
     notes: String(row.notes || ''),
@@ -494,6 +568,7 @@ export async function dbPullLiveDelta(client: SupabaseClient) {
     transactionRef: String(row.transaction_ref || ''),
     customerName: String(row.customer_name),
     customerPhone: String(row.customer_phone),
+    customerEmail: String(row.customer_email || ''),
     addressOrTable: String(row.address_or_table || ''),
     spiceLevel: row.spice_level || 'Medium',
     notes: String(row.notes || ''),

@@ -167,6 +167,20 @@ Deno.serve(async (req: Request) => {
         if (updateErr) throw updateErr;
       }
 
+      // Automatically send Payment Verified & Order Confirmed email to customer
+      try {
+        await fetch(`${supabaseUrl}/functions/v1/send-order-email`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${serviceRoleKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ orderId, kind: 'payment_confirmed' }),
+        });
+      } catch (emailErr) {
+        console.error('Confirmation email trigger failed:', emailErr);
+      }
+
       return new Response(JSON.stringify({ ok: true, orderId, paymentStatus: 'paid' }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },

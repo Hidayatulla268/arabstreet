@@ -28,7 +28,7 @@ services:
         value: max-age=31536000; includeSubDomains; preload
       - path: /*
         name: Content-Security-Policy
-        value: "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.onrender.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self';"
+        value: "default-src 'self'; script-src 'self' 'unsafe-inline' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.onrender.com https://api.razorpay.com https://lumberjack.razorpay.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self';"
       - path: /images/*
         name: Cache-Control
         value: public, max-age=604800, immutable

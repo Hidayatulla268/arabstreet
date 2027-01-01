@@ -29,6 +29,7 @@ create table if not exists orders (
   customer_phone text not null,
   customer_phone_hash text,
   customer_name text not null,
+  customer_email text default '',
   address_or_table text not null default '',
   mode text not null check (mode in ('delivery', 'dine-in', 'pickup')),
   status text not null default 'new' check (status in ('new', 'preparing', 'ready', 'out-for-delivery', 'completed', 'cancelled')),

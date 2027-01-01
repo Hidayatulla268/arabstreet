@@ -11,6 +11,7 @@ import {
 } from '../data/defaults';
 import {
   dbPullLiveDelta,
+  dbTriggerOrderEmail,
   getSavedDbConfig,
   getSupabaseClient,
   isEnvConfigured,
@@ -1173,6 +1174,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           } else if (res instanceof Response && !res.ok) {
             console.error('[Arab Street] Render API order save failed:', res.status);
             setDbError(`Order save failed (HTTP ${res.status}).`);
+          } else if (dbProvider === 'supabase' && safeOrder.customerEmail) {
+            const client = getSupabaseClient(dbConfig);
+            if (client) {
+              void dbTriggerOrderEmail(client, safeOrder.orderId, 'order_placed', safeOrder.customerPhone);
+            }
           }
         })
         .catch((err) => {
@@ -1207,7 +1213,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setOrders((prev) =>
         prev.map((o) => (o.orderId === orderId ? { ...o, paymentStatus } : o))
       );
-      void unifiedUpdateOrderField(backendCtx, orderId, { payment_status: paymentStatus });
+      Promise.resolve(unifiedUpdateOrderField(backendCtx, orderId, { payment_status: paymentStatus }))
+        .then(() => {
+          // When Owner confirms payment (Direct UPI / Cash), send confirmation email to customer
+          if (paymentStatus === 'paid' && dbProvider === 'supabase') {
+            const client = getSupabaseClient(dbConfig);
+            if (client) void dbTriggerOrderEmail(client, orderId, 'payment_confirmed');
+          }
+        })
+        .catch((err) => console.error('[Arab Street] Payment status update failed:', err));
     },
     [dbProvider, dbConfig, renderConfig]
   );

@@ -175,6 +175,7 @@ export interface StoreOrder {
   transactionRef: string;
   customerName: string;
   customerPhone: string;
+  customerEmail?: string;
   addressOrTable: string;
   spiceLevel: SpiceLevel;
   notes: string;
