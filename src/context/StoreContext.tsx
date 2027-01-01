@@ -743,6 +743,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           for (const o of resolved.orders) knownOrderIdsRef.current.add(o.orderId);
           hasSyncedOnceRef.current = true;
 
+      // Check if an order is new or changed (status, paymentStatus, total, or items)
           if (resolved.orders.length > 0) {
             setOrders((prev) =>
               prev.length === resolved.orders.length &&
@@ -750,7 +751,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 (p, i) =>
                   p.orderId === resolved.orders[i]?.orderId &&
                   p.status === resolved.orders[i]?.status &&
-                  p.paymentStatus === resolved.orders[i]?.paymentStatus
+                  p.paymentStatus === resolved.orders[i]?.paymentStatus &&
+                  p.total === resolved.orders[i]?.total &&
+                  p.items.length === resolved.orders[i]?.items.length
               )
                 ? prev
                 : resolved.orders
@@ -1146,12 +1149,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // ---- Order actions ----
   const recordOrder = useCallback(
     (order: StoreOrder) => {
-      // Under strict cloud RLS, public orders must start as 'new' / 'pending'
+      // Under strict cloud RLS, new orders MUST start as 'new' / 'pending'
       // until verified by the Razorpay webhook or an authenticated owner.
-      const safeOrder: StoreOrder =
-        hasCloudBackend && !isOwnerAuthenticated
-          ? { ...order, status: 'new', paymentStatus: 'pending' }
-          : order;
+      const safeOrder: StoreOrder = hasCloudBackend
+        ? { ...order, status: 'new', paymentStatus: 'pending' }
+        : order;
       knownOrderIdsRef.current.add(safeOrder.orderId);
       if (!hasCloudBackend || isOwnerAuthenticated) {
         setOrders((prev) => [safeOrder, ...prev]);
@@ -1162,13 +1164,31 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           addOrderTotal: safeOrder.total,
         });
       }
-      void unifiedUpsertOrder(backendCtx, safeOrder);
-      void unifiedSubmitGuestCustomer(backendCtx, {
-        phone: safeOrder.customerPhone,
-        name: safeOrder.customerName,
-        address: safeOrder.addressOrTable,
-        orderTotal: safeOrder.total,
-        isOrder: true,
+      Promise.resolve(unifiedUpsertOrder(backendCtx, safeOrder))
+        .then((res) => {
+          const maybeErr = (res as { error?: { message?: string } } | undefined)?.error;
+          if (maybeErr) {
+            console.error('[Arab Street] Order save failed:', maybeErr.message || maybeErr);
+            setDbError(`Order save failed: ${maybeErr.message || 'Check Supabase RLS policies.'}`);
+          } else if (res instanceof Response && !res.ok) {
+            console.error('[Arab Street] Render API order save failed:', res.status);
+            setDbError(`Order save failed (HTTP ${res.status}).`);
+          }
+        })
+        .catch((err) => {
+          console.error('[Arab Street] Order save exception:', err);
+          setDbError(err instanceof Error ? err.message : 'Order save failed.');
+        });
+      Promise.resolve(
+        unifiedSubmitGuestCustomer(backendCtx, {
+          phone: safeOrder.customerPhone,
+          name: safeOrder.customerName,
+          address: safeOrder.addressOrTable,
+          orderTotal: safeOrder.total,
+          isOrder: true,
+        })
+      ).catch((err) => {
+        console.error('[Arab Street] Customer sync failed:', err);
       });
     },
     [dbProvider, dbConfig, renderConfig, hasCloudBackend, isOwnerAuthenticated, upsertCustomerLocally]

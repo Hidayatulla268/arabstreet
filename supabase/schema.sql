@@ -237,6 +237,10 @@ drop policy if exists "orders_owner_select" on public.orders;
 create policy "orders_owner_select" on public.orders
   for select using (public.is_owner());
 
+drop policy if exists "orders_owner_insert" on public.orders;
+create policy "orders_owner_insert" on public.orders
+  for insert with check (public.is_owner());
+
 drop policy if exists "orders_owner_update" on public.orders;
 create policy "orders_owner_update" on public.orders
   for update
@@ -294,6 +298,12 @@ create policy "settings_owner_write" on public.site_settings
   for all
   using (public.is_owner())
   with check (public.is_owner());
+
+-- Ensure existing deployments accept 'razorpay' as a valid payment method
+alter table public.orders drop constraint if exists orders_payment_method_check;
+alter table public.orders
+  add constraint orders_payment_method_check
+  check (payment_method in ('upi', 'razorpay', 'card', 'netbanking', 'cod', 'table'));
 
 -- ============================================================================
 -- AFTER RUNNING THIS SCRIPT:

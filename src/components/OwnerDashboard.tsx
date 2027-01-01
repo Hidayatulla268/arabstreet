@@ -990,15 +990,21 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
 
                         {/* Items inline */}
                         <div className="flex flex-wrap gap-2">
-                          {order.items.map((it) => (
-                            <span
-                              key={it.key}
-                              className="text-xs px-3 py-1 rounded-full bg-white/6 border border-white/10 text-white/85"
-                            >
-                              {it.quantity}× {it.name}
-                              {it.variantLabel ? ` (${it.variantLabel})` : ''}
+                          {order.items.length > 0 ? (
+                            order.items.map((it, idx) => (
+                              <span
+                                key={it.key || `${order.orderId}-item-${idx}`}
+                                className="text-xs px-3 py-1 rounded-full bg-white/6 border border-white/10 text-white/85"
+                              >
+                                {it.quantity}× {it.name}
+                                {it.variantLabel ? ` (${it.variantLabel})` : ''}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="text-xs text-amber-200/80 italic">
+                              No item details attached to this order.
                             </span>
-                          ))}
+                          )}
                         </div>
 
                         {/* Action Controls */}

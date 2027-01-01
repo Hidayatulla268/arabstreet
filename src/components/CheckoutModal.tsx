@@ -156,6 +156,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
     window.setTimeout(() => {
       const rand = Math.floor(1000 + Math.random() * 9000);
+      const uniqueOrderCode = `${String(Date.now()).slice(-4)}${Math.floor(10 + Math.random() * 90)}`;
       // Always generate the bill immediately with payment_status = 'pending'
       // until confirmed by owner (Direct UPI / Cash) or Razorpay webhook.
       // Only local offline demo-instant mode auto-simulates 'paid'.
@@ -175,7 +176,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           : `${paymentMethod.toUpperCase()}-${rand}`;
 
       const order: StoreOrder = {
-        orderId: `${billing.invoicePrefix}-${rand}`,
+        orderId: `${billing.invoicePrefix}-${uniqueOrderCode}`,
         createdAtIso: new Date().toISOString(),
         placedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         mode: orderMode,

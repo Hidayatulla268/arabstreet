@@ -350,6 +350,19 @@ export async function dbPullPublicCatalog(client: SupabaseClient) {
   };
 }
 
+function parseOrderItems(raw: unknown): StoreOrder['items'] {
+  if (Array.isArray(raw)) return raw as StoreOrder['items'];
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as StoreOrder['items']) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
 export async function dbPullAll(client: SupabaseClient) {
   const [customersRes, ordersRes, reservationsRes, menuRes, settingsRes] = await Promise.all([
     client.from('customers').select('*').order('last_seen_at', { ascending: false }),
@@ -387,7 +400,7 @@ export async function dbPullAll(client: SupabaseClient) {
     addressOrTable: String(row.address_or_table || ''),
     spiceLevel: row.spice_level || 'Medium',
     notes: String(row.notes || ''),
-    items: Array.isArray(row.items) ? row.items : [],
+    items: parseOrderItems(row.items),
     subtotal: Number(row.subtotal || 0),
     discount: Number(row.discount || 0),
     promoCode: row.promo_code || null,
@@ -484,7 +497,7 @@ export async function dbPullLiveDelta(client: SupabaseClient) {
     addressOrTable: String(row.address_or_table || ''),
     spiceLevel: row.spice_level || 'Medium',
     notes: String(row.notes || ''),
-    items: Array.isArray(row.items) ? row.items : [],
+    items: parseOrderItems(row.items),
     subtotal: Number(row.subtotal || 0),
     discount: Number(row.discount || 0),
     promoCode: row.promo_code || null,
