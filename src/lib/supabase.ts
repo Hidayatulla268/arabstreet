@@ -65,7 +65,7 @@ export function getSupabaseClient(config?: DbConfig | null): SupabaseClient | nu
     auth: {
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: false,
+      detectSessionInUrl: true,
     },
   });
   cachedKey = fingerprint;
@@ -261,13 +261,106 @@ export async function dbTriggerOrderEmail(
   phone?: string
 ) {
   try {
-    return await client.functions.invoke('send-order-email', {
+    const res = await client.functions.invoke('send-order-email', {
       body: { orderId, kind, phone },
     });
+    if (res.error) {
+      console.error('[Arab Street] Order email error:', res.error.message || res.error);
+    } else if (res.data?.ok === false) {
+      console.warn('[Arab Street] Order email skipped:', res.data.skipped || res.data);
+    } else {
+      console.info('[Arab Street] Order email sent:', res.data);
+    }
+    return res;
   } catch (err) {
     console.warn('[Arab Street] Order email trigger skipped:', err);
     return null;
   }
+}
+
+/**
+ * Optional passwordless Customer Email login (Supabase Auth Email OTP / Magic Link).
+ * Lets customers view ONLY their own past orders matching their verified email.
+ */
+export async function dbSendCustomerOtp(
+  client: SupabaseClient,
+  email: string
+): Promise<{ ok: boolean; error?: string }> {
+  const clean = email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+    return { ok: false, error: 'Please enter a valid email address.' };
+  }
+  const { error } = await client.auth.signInWithOtp({
+    email: clean,
+    options: {
+      shouldCreateUser: true,
+      emailRedirectTo: window.location.origin,
+    },
+  });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
+export async function dbVerifyCustomerOtp(
+  client: SupabaseClient,
+  email: string,
+  token: string
+): Promise<{ ok: boolean; email?: string; error?: string }> {
+  const { data, error } = await client.auth.verifyOtp({
+    email: email.trim().toLowerCase(),
+    token: token.trim(),
+    type: 'email',
+  });
+  if (error || !data.user) {
+    return { ok: false, error: error?.message || 'Invalid or expired code.' };
+  }
+  return { ok: true, email: data.user.email };
+}
+
+export async function dbGetCustomerOrders(
+  client: SupabaseClient
+): Promise<{ orders: StoreOrder[]; email: string | null; error: string | null }> {
+  const { data: sessionData } = await client.auth.getSession();
+  const userEmail = sessionData.session?.user?.email ?? null;
+  if (!userEmail) return { orders: [], email: null, error: null };
+
+  const { data, error } = await client
+    .from('orders')
+    .select('*')
+    .ilike('customer_email', userEmail)
+    .order('created_at', { ascending: false })
+    .limit(50);
+
+  if (error) return { orders: [], email: userEmail, error: error.message };
+
+  const orders: StoreOrder[] = (data || []).map((row) => ({
+    orderId: String(row.order_id),
+    createdAtIso: String(row.created_at),
+    placedAt: String(row.placed_at),
+    mode: row.mode,
+    status: row.status,
+    paymentStatus: row.payment_status,
+    paymentMethod: row.payment_method,
+    transactionRef: String(row.transaction_ref || ''),
+    customerName: String(row.customer_name),
+    customerPhone: String(row.customer_phone),
+    customerEmail: String(row.customer_email || ''),
+    addressOrTable: String(row.address_or_table || ''),
+    spiceLevel: row.spice_level || 'Medium',
+    notes: String(row.notes || ''),
+    items: parseOrderItems(row.items),
+    subtotal: Number(row.subtotal || 0),
+    discount: Number(row.discount || 0),
+    promoCode: row.promo_code || null,
+    serviceCharge: Number(row.service_charge || 0),
+    deliveryFee: Number(row.delivery_fee || 0),
+    packagingFee: Number(row.packaging_fee || 0),
+    gst: Number(row.gst || 0),
+    total: Number(row.total || 0),
+    estimatedMinutes: Number(row.estimated_minutes || 30),
+  }));
+
+  return { orders, email: userEmail, error: null };
 }
 
 /**

@@ -66,7 +66,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   activeOrder,
   onStartNewOrder,
 }) => {
-  const { billing, payments, theme, formatPrice, dbProvider, dbConfig } = useStore();
+  const { billing, payments, theme, formatPrice, dbProvider, dbConfig, renderConfig } = useStore();
+  const hasCloudBackend =
+    (dbProvider === 'supabase' && Boolean(dbConfig)) ||
+    (dbProvider === 'render-api' && Boolean(renderConfig));
 
   const availableMethods: { id: PaymentMethod; label: string; sub: string; icon: typeof Smartphone }[] = [];
   if (payments.upiEnabled) {
@@ -118,6 +121,17 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       setPaymentMethod(availableMethods[0].id);
     }
   }, [orderMode, payments]);
+
+  // Pre-fill customer's email if they signed in via optional Email OTP ("My Orders")
+  useEffect(() => {
+    if (!open || email || dbProvider !== 'supabase' || !dbConfig) return;
+    const client = getSupabaseClient(dbConfig);
+    if (!client) return;
+    client.auth.getSession().then(({ data }) => {
+      const userEmail = data.session?.user?.email;
+      if (userEmail) setEmail(userEmail);
+    }).catch(() => {});
+  }, [open, email, dbProvider, dbConfig]);
 
   useEffect(() => {
     if (!activeOrder) {
@@ -275,13 +289,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     window.setTimeout(() => {
       const rand = Math.floor(1000 + Math.random() * 9000);
       const uniqueOrderCode = `${String(Date.now()).slice(-4)}${Math.floor(10 + Math.random() * 90)}`;
-      // Always generate the bill immediately with payment_status = 'pending'
-      // until confirmed by owner (Direct UPI / Cash) or Razorpay webhook.
-      // Only local offline demo-instant mode auto-simulates 'paid'.
-      const paymentStatus: PaymentStatus =
-        payments.gatewayMode === 'demo-instant' && paymentMethod !== 'cod' && paymentMethod !== 'table'
-          ? 'paid'
-          : 'pending';
+      // CRITICAL: In cloud mode (Supabase / Render API), NEVER mark an online order 'paid'
+      // before confirmation — even if legacy demo-instant is saved in site_settings!
+      // Only verified Razorpay webhook OR Owner clicking "Mark Paid" flips status to 'paid'.
+      const paymentStatus: PaymentStatus = hasCloudBackend
+        ? 'pending'
+        : payments.gatewayMode === 'demo-instant' && paymentMethod !== 'cod' && paymentMethod !== 'table'
+        ? 'paid'
+        : 'pending';
       const transactionRef =
         paymentMethod === 'upi'
           ? upiRef.trim() || `UPI-PEND-${rand}`
@@ -377,22 +392,25 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   <div className="inline-flex items-center gap-1.5 px-4 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[11px] font-semibold uppercase tracking-widest">
                     <Clock className="w-3.5 h-3.5" />
                     {displayedOrder.paymentMethod === 'cod' || displayedOrder.paymentMethod === 'table'
-                      ? 'Bill Generated · Payment Pending at Counter/Table'
-                      : 'Bill Generated · Awaiting Payment Confirmation'}
+                      ? 'Order Placed · Pay at Counter / Table'
+                      : 'Order Placed · Payment Confirmation Pending'}
                   </div>
                   <h3 className="font-display text-2xl sm:text-3xl uppercase tracking-wide pt-1" style={{ color: theme.accentBright }}>
-                    Bill Ready · Not Yet Paid
+                    Payment Confirmation Pending
                   </h3>
-                  <p className="text-xs text-white/75">
+                  <p className="text-xs text-white/75 leading-relaxed max-w-md mx-auto">
                     Order ID{' '}
                     <span className="font-mono font-bold" style={{ color: theme.accentBright }}>
                       {displayedOrder.orderId}
                     </span>{' '}
-                    · This page updates automatically to <strong>Order Confirmed</strong> the moment
+                    ·{' '}
+                    {displayedOrder.customerEmail
+                      ? `Confirmation update will be sent to ${displayedOrder.customerEmail} once payment is verified.`
+                      : 'Add your email next time to receive instant confirmation updates and view past orders.'}{' '}
+                    This screen also updates automatically once{' '}
                     {displayedOrder.paymentMethod === 'razorpay'
-                      ? ' Razorpay verifies your payment'
-                      : ' the restaurant confirms your payment'}
-                    {displayedOrder.customerEmail ? `, and we'll email ${displayedOrder.customerEmail}.` : '.'}
+                      ? 'Razorpay verifies your payment.'
+                      : 'the owner confirms your payment.'}
                   </p>
                   {rzpStatusMsg && (
                     <p className="text-[11px] text-[#F0D58C] bg-black/30 border border-[#D4AF5A]/35 px-3 py-2 rounded-xl inline-block mt-1">

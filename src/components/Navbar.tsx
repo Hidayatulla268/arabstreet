@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Calendar, Menu, Shield, ShoppingBag, X } from 'lucide-react';
+import { Calendar, History, Menu, Shield, ShoppingBag, X } from 'lucide-react';
 import { ArabStreetCrest } from './Ornaments';
 import { useStore } from '../context/StoreContext';
 
@@ -9,6 +9,7 @@ interface NavbarProps {
   onOpenCart: () => void;
   onOpenReservation: () => void;
   onOpenOwner: () => void;
+  onOpenMyOrders: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -17,6 +18,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenCart,
   onOpenReservation,
   onOpenOwner,
+  onOpenMyOrders,
 }) => {
   const { theme, formatPrice } = useStore();
   const [scrolled, setScrolled] = useState(false);
@@ -113,6 +115,15 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Actions */}
         <div className="flex items-center gap-2 sm:gap-2.5">
           <button
+            onClick={onOpenMyOrders}
+            className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full border border-white/20 text-white/80 hover:text-white hover:border-[#F0D58C]/60 transition-all text-[11px] font-medium tracking-[0.12em] uppercase cursor-pointer"
+            title="View past orders with email login (optional)"
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>My Orders</span>
+          </button>
+
+          <button
             onClick={onOpenOwner}
             className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full border border-white/20 text-white/80 hover:text-white hover:border-[#F0D58C]/60 transition-all text-[11px] font-medium tracking-[0.12em] uppercase cursor-pointer"
             title="Owner Dashboard"
@@ -175,6 +186,16 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             <Calendar className="w-4 h-4" />
             <span>Reserve a Family Majlis</span>
+          </button>
+          <button
+            onClick={() => {
+              setMobileOpen(false);
+              onOpenMyOrders();
+            }}
+            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full border border-white/20 text-white/85 text-xs font-medium tracking-[0.15em] uppercase"
+          >
+            <History className="w-4 h-4" />
+            <span>My Past Orders</span>
           </button>
           <button
             onClick={() => {

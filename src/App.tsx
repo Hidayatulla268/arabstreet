@@ -7,6 +7,7 @@ import { MenuSection } from './components/MenuSection';
 import { AmbianceSection } from './components/AmbianceSection';
 import { CartDrawer } from './components/CartDrawer';
 import { CheckoutModal } from './components/CheckoutModal';
+import { CustomerOrdersModal } from './components/CustomerOrdersModal';
 import { ReservationModal } from './components/ReservationModal';
 import { Footer } from './components/Footer';
 import { PageLoader } from './components/PageLoader';
@@ -25,7 +26,10 @@ import type { StoreOrder } from './types/store';
 const CART_STORAGE_KEY = 'arab-street-cart-v1';
 
 export default function App() {
-  const { menuItems, billing, theme, formatPrice, recordOrder } = useStore();
+  const { menuItems, billing, theme, formatPrice, recordOrder, dbProvider, dbConfig, renderConfig } = useStore();
+  const hasCloudBackend =
+    (dbProvider === 'supabase' && Boolean(dbConfig)) ||
+    (dbProvider === 'render-api' && Boolean(renderConfig));
 
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
@@ -42,6 +46,7 @@ export default function App() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [reservationOpen, setReservationOpen] = useState(false);
   const [ownerOpen, setOwnerOpen] = useState(false);
+  const [myOrdersOpen, setMyOrdersOpen] = useState(false);
   const [reservationSpaceId, setReservationSpaceId] = useState<string | undefined>(undefined);
   const [orderMode, setOrderMode] = useState<OrderMode>('delivery');
   const [spiceLevel, setSpiceLevel] = useState<SpiceLevel>('Medium');
@@ -194,8 +199,11 @@ export default function App() {
   };
 
   const handlePlaceOrder = (order: StoreOrder) => {
-    recordOrder(order);
-    setActiveOrder(order);
+    const safeOrder: StoreOrder = hasCloudBackend
+      ? { ...order, status: 'new', paymentStatus: 'pending' }
+      : order;
+    recordOrder(safeOrder);
+    setActiveOrder(safeOrder);
     setCart([]);
     setAppliedPromo(null);
     setNotes('');
@@ -218,6 +226,7 @@ export default function App() {
         onOpenCart={() => setCartOpen(true)}
         onOpenReservation={() => handleOpenReservation()}
         onOpenOwner={() => setOwnerOpen(true)}
+        onOpenMyOrders={() => setMyOrdersOpen(true)}
       />
 
       <main>
@@ -296,6 +305,12 @@ export default function App() {
           setCheckoutOpen(false);
           document.getElementById('menu')?.scrollIntoView({ behavior: 'smooth' });
         }}
+      />
+
+      {/* Optional Passwordless Email Login — Customer Past Orders */}
+      <CustomerOrdersModal
+        open={myOrdersOpen}
+        onClose={() => setMyOrdersOpen(false)}
       />
 
       {/* Table / Private Majlis Reservation Modal */}

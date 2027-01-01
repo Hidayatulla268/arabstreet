@@ -238,6 +238,15 @@ drop policy if exists "orders_owner_select" on public.orders;
 create policy "orders_owner_select" on public.orders
   for select using (public.is_owner());
 
+-- Customers signed in with Email OTP / Magic Link can read ONLY their own orders
+drop policy if exists "orders_customer_read_own" on public.orders;
+create policy "orders_customer_read_own" on public.orders
+  for select using (
+    auth.uid() is not null
+    and length(btrim(coalesce(customer_email, ''))) > 0
+    and lower(btrim(customer_email)) = lower(btrim(coalesce(auth.jwt() ->> 'email', '')))
+  );
+
 drop policy if exists "orders_owner_insert" on public.orders;
 create policy "orders_owner_insert" on public.orders
   for insert with check (public.is_owner());
