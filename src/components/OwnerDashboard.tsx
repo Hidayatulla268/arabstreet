@@ -47,6 +47,14 @@ import { DishPhotoPicker } from './DishPhotoPicker';
 import { CustomersTab, DatabaseTab, ReservationsTab } from './OwnerDataTabs';
 import { AnalyticsPanel } from './AnalyticsPanel';
 import { OwnerCustomizeTab } from './OwnerCustomizeTab';
+import {
+  clearPinLockout,
+  escapeCsvCell,
+  getPinLockoutRemainingMs,
+  recordFailedPinAttempt,
+  sha256Hex,
+  timingSafeEqualText,
+} from '../lib/security';
 import { printInvoice } from '../utils/printBill';
 
 type OwnerTab =
@@ -81,11 +89,19 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
     orders,
     customers,
     reservations,
+    dbProvider,
+    dbConfig,
+    renderConfig,
     dbState,
     lastSyncedAt,
     latestIncomingOrder,
     dismissIncomingOrder,
     pullAllFromCloud,
+    isOwnerAuthenticated,
+    ownerEmail,
+    loginOwnerSupabase,
+    loginOwnerRender,
+    logoutOwner,
     theme,
     billing,
     payments,
@@ -106,7 +122,14 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
 
   const [unlocked, setUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
+  const [emailInput, setEmailInput] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
   const [pinError, setPinError] = useState('');
+
+  const isCloudSupabase = dbProvider === 'supabase' && Boolean(dbConfig);
+  const isCloudRender = dbProvider === 'render-api' && Boolean(renderConfig);
+  const isCloudAuthRequired = isCloudSupabase || isCloudRender;
+  const dashboardUnlocked = isCloudAuthRequired ? isOwnerAuthenticated : unlocked;
   const [activeTab, setActiveTab] = useState<OwnerTab>('overview');
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -188,13 +211,77 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
 
   if (!open) return null;
 
-  const handleUnlock = (e: React.FormEvent) => {
+  const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (pinInput.trim() === theme.ownerPin) {
+    const lockMs = getPinLockoutRemainingMs();
+    if (lockMs > 0) {
+      setPinError(`Too many failed attempts. Try again in ${Math.ceil(lockMs / 1000)}s.`);
+      return;
+    }
+
+    if (isCloudSupabase) {
+      if (!emailInput.trim() || !pinInput) {
+        setPinError('Enter your owner email and password.');
+        return;
+      }
+      setAuthBusy(true);
+      setPinError('');
+      try {
+        const res = await loginOwnerSupabase(emailInput.trim(), pinInput);
+        if (res.ok) {
+          clearPinLockout();
+          setPinInput('');
+          setUnlocked(true);
+        } else {
+          recordFailedPinAttempt();
+          setPinError(res.error || 'Invalid credentials.');
+        }
+      } finally {
+        setAuthBusy(false);
+      }
+      return;
+    }
+
+    if (isCloudRender) {
+      if (!pinInput) {
+        setPinError('Enter your owner password.');
+        return;
+      }
+      setAuthBusy(true);
+      setPinError('');
+      try {
+        const res = await loginOwnerRender(pinInput);
+        if (res.ok) {
+          clearPinLockout();
+          setPinInput('');
+          setUnlocked(true);
+        } else {
+          recordFailedPinAttempt();
+          setPinError(res.error || 'Invalid owner password.');
+        }
+      } finally {
+        setAuthBusy(false);
+      }
+      return;
+    }
+
+    // Local offline mode only: hashed comparison + brute-force lockout
+    const [givenHash, expectedHash] = await Promise.all([
+      sha256Hex(`arab-street:${pinInput.trim()}`),
+      sha256Hex(`arab-street:${theme.ownerPin}`),
+    ]);
+    if (timingSafeEqualText(givenHash, expectedHash)) {
+      clearPinLockout();
       setUnlocked(true);
+      setPinInput('');
       setPinError('');
     } else {
-      setPinError('Incorrect PIN. Default owner PIN is 1234 (changeable in Style settings).');
+      const status = recordFailedPinAttempt();
+      setPinError(
+        status.locked
+          ? `Too many incorrect attempts. Locked for ${Math.ceil(status.remainingMs / 1000)}s.`
+          : `Incorrect PIN (${5 - status.attempts} attempts left).`
+      );
     }
   };
 
@@ -296,15 +383,15 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
       'Total',
     ];
     const rows = orders.map((o) => [
-      o.orderId,
-      o.placedAt,
-      `"${o.customerName}"`,
-      o.customerPhone,
-      o.mode,
-      o.status,
-      o.paymentMethod,
-      o.paymentStatus,
-      o.transactionRef,
+      escapeCsvCell(o.orderId),
+      escapeCsvCell(o.placedAt),
+      escapeCsvCell(o.customerName),
+      escapeCsvCell(o.customerPhone),
+      escapeCsvCell(o.mode),
+      escapeCsvCell(o.status),
+      escapeCsvCell(o.paymentMethod),
+      escapeCsvCell(o.paymentStatus),
+      escapeCsvCell(o.transactionRef),
       o.subtotal,
       o.discount,
       o.gst,
@@ -372,7 +459,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
       estimatedMinutes: 35,
     };
 
-  if (!unlocked) {
+  if (!dashboardUnlocked) {
     return (
       <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-[#02100D]/90 backdrop-blur-lg">
         <div
@@ -388,37 +475,70 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
           <ArabStreetCrest className="w-12 h-12 mx-auto mb-3" />
           <div className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.25em] text-[#F0D58C] mb-1">
             <Lock className="w-3.5 h-3.5" />
-            <span>Management Console</span>
+            <span>
+              {isCloudSupabase
+                ? 'Protected · Supabase Auth'
+                : isCloudRender
+                  ? 'Protected · Encrypted API Session'
+                  : 'Local Demo Mode'}
+            </span>
           </div>
           <h2 className="font-display text-2xl uppercase tracking-wider mb-2">
             Owner Dashboard
           </h2>
           <p className="text-xs text-[#C8BEAA] mb-6">
-            Add new dishes, customize website colors, change billing style, manage orders &amp; payment gateways.
+            {isCloudSupabase
+              ? 'Sign in with your authorized owner account to access encrypted orders, reservations & customer records.'
+              : isCloudRender
+                ? 'Enter your server-verified owner password to decrypt and manage live orders & customer data.'
+                : 'Add dishes, customize colors, billing style & preview orders offline. Connect Supabase Auth for production security.'}
           </p>
 
-          <form onSubmit={handleUnlock} className="space-y-4">
+          <form onSubmit={handleUnlock} className="space-y-3.5">
+            {isCloudSupabase && (
+              <input
+                type="email"
+                autoComplete="username"
+                value={emailInput}
+                onChange={(e) => setEmailInput(e.target.value)}
+                placeholder="owner@arabstreetrestaurant.com"
+                autoFocus
+                className="w-full text-center text-sm px-4 py-3 rounded-2xl bg-black/35 border border-[#D4AF5A]/40 text-[#F8F2E4] focus:outline-none focus:border-[#F0D58C]"
+              />
+            )}
             <input
               type="password"
+              autoComplete="current-password"
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value)}
-              placeholder="Enter Owner PIN (default: 1234)"
-              autoFocus
-              className="w-full text-center tracking-[0.35em] text-lg font-mono px-4 py-3.5 rounded-2xl bg-black/35 border border-[#D4AF5A]/40 text-[#F8F2E4] focus:outline-none focus:border-[#F0D58C]"
+              placeholder={
+                isCloudSupabase
+                  ? 'Owner password'
+                  : isCloudRender
+                    ? 'Server owner password'
+                    : 'Enter local Owner PIN'
+              }
+              autoFocus={!isCloudSupabase}
+              className={`w-full text-center ${
+                isCloudAuthRequired ? 'text-sm' : 'tracking-[0.35em] text-lg font-mono'
+              } px-4 py-3.5 rounded-2xl bg-black/35 border border-[#D4AF5A]/40 text-[#F8F2E4] focus:outline-none focus:border-[#F0D58C]`}
             />
             {pinError && <p className="text-xs text-rose-300">{pinError}</p>}
             <button
               type="submit"
-              className="w-full py-3.5 rounded-full font-bold text-xs tracking-[0.18em] uppercase text-[#031E19] cursor-pointer"
+              disabled={authBusy}
+              className="w-full py-3.5 rounded-full font-bold text-xs tracking-[0.18em] uppercase text-[#031E19] cursor-pointer disabled:opacity-60"
               style={{
                 background: `linear-gradient(90deg, ${theme.accent}, ${theme.accentBright}, ${theme.accent})`,
               }}
             >
-              Unlock Dashboard
+              {authBusy ? 'Verifying…' : isCloudAuthRequired ? 'Sign In Securely' : 'Unlock Dashboard'}
             </button>
           </form>
           <p className="text-[11px] text-[#C8BEAA]/65 mt-5">
-            Demo access PIN: <span className="font-mono text-[#F0D58C] font-semibold">1234</span> · Change it anytime inside Style &amp; Payments.
+            {isCloudAuthRequired
+              ? 'Customer PII is protected with TLS, strict access controls & zero public browser caching.'
+              : 'Offline demo mode only — connect Supabase or Render API with auth before taking real customer orders.'}
           </p>
         </div>
       </div>
@@ -474,6 +594,18 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
               <span>Sync</span>
             </button>
           )}
+          <button
+            onClick={async () => {
+              await logoutOwner();
+              setUnlocked(false);
+              flash('Locked & cleared session.');
+            }}
+            title={ownerEmail ? `Sign out (${ownerEmail})` : 'Lock dashboard'}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-xs font-semibold text-rose-200 cursor-pointer"
+          >
+            <Lock className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{isCloudAuthRequired ? 'Sign Out' : 'Lock'}</span>
+          </button>
           <button
             onClick={onClose}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-[#D4AF5A]/45 text-xs font-semibold uppercase tracking-wider hover:bg-white/10 transition-colors cursor-pointer"
@@ -1760,7 +1892,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
 
                   <div className="flex flex-wrap gap-2.5 text-xs">
                     {([
-                      ['upiEnabled', 'UPI / QR (GPay, PhonePe, Paytm)'],
+                      ['upiEnabled', 'Direct UPI / QR (GPay, PhonePe, Paytm — 0% Fee)'],
+                      ['razorpayEnabled', 'Razorpay (Auto-Verify Webhook)'],
                       ['cardEnabled', 'Credit / Debit Card'],
                       ['netbankingEnabled', 'Net Banking'],
                       ['codEnabled', 'Cash on Delivery / Counter'],
@@ -1776,13 +1909,59 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
                       >
                         <input
                           type="checkbox"
-                          checked={payments[key]}
+                          checked={Boolean(payments[key])}
                           onChange={(e) => updatePayments({ [key]: e.target.checked })}
                           className="accent-[#D4AF5A]"
                         />
                         <span>{label}</span>
                       </label>
                     ))}
+                  </div>
+
+                  {payments.razorpayEnabled && (
+                    <div className="rounded-xl p-4 bg-black/30 border border-[#D4AF5A]/30 space-y-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[#F0D58C]">Razorpay Configuration</span>
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-200 border border-emerald-400/30">
+                          ON
+                        </span>
+                      </div>
+                      <div>
+                        <label className="text-white/60 block mb-1">
+                          Public Key ID only (starts with <span className="font-mono">rzp_test_</span> or <span className="font-mono">rzp_live_</span>)
+                        </label>
+                        <input
+                          value={payments.razorpayKeyId || ''}
+                          onChange={(e) => updatePayments({ razorpayKeyId: e.target.value.trim() })}
+                          placeholder="rzp_test_xxxxxxxxxxxxxx"
+                          className="w-full px-3.5 py-2 rounded-xl bg-black/40 border border-white/20 font-mono text-white"
+                        />
+                      </div>
+                      <p className="text-[11px] text-white/55">
+                        Never paste your Razorpay Key Secret or Webhook Secret here. Store secrets only in Supabase Edge Function Secrets (<span className="font-mono">RAZORPAY_WEBHOOK_SECRET</span>).
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="rounded-xl p-3.5 bg-white/5 border border-white/10 text-[11px] text-white/75 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <span className="font-semibold text-white">Billing &amp; Verification Mode:</span>{' '}
+                      Bill/invoice is always generated immediately as{' '}
+                      <span className="font-mono text-amber-300 font-semibold">PENDING</span> until
+                      confirmed by the owner (for Direct UPI / Cash) or the Razorpay webhook.
+                    </div>
+                    <select
+                      value={payments.gatewayMode}
+                      onChange={(e) =>
+                        updatePayments({
+                          gatewayMode: e.target.value as 'manual-verify' | 'demo-instant',
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-black/40 border border-white/20 text-xs text-white"
+                    >
+                      <option value="manual-verify">Bill First · Verify Manually / Webhook (Recommended)</option>
+                      <option value="demo-instant">Demo Preview (Local Only)</option>
+                    </select>
                   </div>
                 </div>
 
@@ -1810,12 +1989,21 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ open, onClose })
                       />
                     </div>
                     <div>
-                      <label className="text-white/60 block mb-1">Owner Dashboard PIN</label>
-                      <input
-                        value={theme.ownerPin}
-                        onChange={(e) => updateTheme({ ownerPin: e.target.value })}
-                        className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/20 font-mono"
-                      />
+                      <label className="text-white/60 block mb-1">
+                        {isCloudAuthRequired ? 'Owner Auth Status' : 'Local Demo PIN'}
+                      </label>
+                      {isCloudAuthRequired ? (
+                        <div className="w-full px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-400/30 text-emerald-200 text-[11px]">
+                          Managed securely by {isCloudSupabase ? 'Supabase Auth' : 'server OWNER_PASSWORD_HASH'} (never stored in public settings).
+                        </div>
+                      ) : (
+                        <input
+                          type="password"
+                          value={theme.ownerPin}
+                          onChange={(e) => updateTheme({ ownerPin: e.target.value })}
+                          className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/20 font-mono"
+                        />
+                      )}
                     </div>
                     <div>
                       <label className="text-white/60 block mb-1">Phone Number</label>

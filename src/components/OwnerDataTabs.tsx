@@ -15,6 +15,7 @@ import {
   Upload,
   Users,
 } from 'lucide-react';
+import { escapeCsvCell } from '../lib/security';
 import { useStore } from '../context/StoreContext';
 import type { ReservationStatus } from '../types/store';
 
@@ -197,14 +198,14 @@ export const CustomersTab: React.FC<TabSharedProps> = ({ flash }) => {
       'Last Seen',
     ];
     const rows = mergedCustomers.map((c) => [
-      `"${c.name}"`,
-      `"${c.phone}"`,
-      `"${c.lastAddress}"`,
+      escapeCsvCell(c.name),
+      escapeCsvCell(c.phone),
+      escapeCsvCell(c.lastAddress),
       c.totalOrders,
       c.totalSpent,
       c.totalReservations,
-      `"${(c.notes || '').replace(/"/g, '""')}"`,
-      c.lastSeenAt,
+      escapeCsvCell(c.notes || ''),
+      escapeCsvCell(c.lastSeenAt),
     ]);
     const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });

@@ -1,3 +1,8 @@
+import {
+  getSavedRenderSessionToken,
+  sanitizePublicTheme,
+  saveRenderSessionToken,
+} from './security';
 import type {
   BillingSettings,
   CustomerRecord,
@@ -79,10 +84,179 @@ export function isRenderEnvConfigured(): boolean {
   return Boolean(import.meta.env.VITE_API_BASE_URL);
 }
 
-function buildHeaders(config: RenderApiConfig): HeadersInit {
+function buildHeaders(config: RenderApiConfig, includeAuth = true): HeadersInit {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (config.apiKey) headers['x-api-key'] = config.apiKey;
+  if (includeAuth) {
+    const token = getSavedRenderSessionToken();
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+  }
   return headers;
+}
+
+export async function renderLoginOwner(
+  config: RenderApiConfig,
+  password: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(apiUrl(config, '/api/auth/login'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.token) {
+      return { ok: false, error: data.error || `Login failed (HTTP ${res.status})` };
+    }
+    saveRenderSessionToken(String(data.token));
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Cannot reach Render API' };
+  }
+}
+
+export async function renderLogoutOwner(config: RenderApiConfig | null) {
+  const token = getSavedRenderSessionToken();
+  saveRenderSessionToken(null);
+  if (!config || !token) return;
+  try {
+    await fetch(apiUrl(config, '/api/auth/logout'), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function renderCheckOwnerSession(config: RenderApiConfig): Promise<boolean> {
+  if (!getSavedRenderSessionToken() && !config.apiKey) return false;
+  try {
+    const res = await fetch(apiUrl(config, '/api/auth/me'), {
+      headers: buildHeaders(config),
+    });
+    if (!res.ok) {
+      saveRenderSessionToken(null);
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function renderPullPublicCatalog(config: RenderApiConfig) {
+  const res = await fetch(apiUrl(config, '/api/public'), { headers: buildHeaders(config, false) });
+  if (!res.ok) {
+    return {
+      menuOverrides: [] as ManagedMenuItem[],
+      settingsMap: {} as {
+        theme?: Partial<ThemeSettings>;
+        billing?: Partial<BillingSettings>;
+        payments?: Partial<PaymentSettings>;
+      },
+      error: `HTTP ${res.status} from Render API`,
+    };
+  }
+  const data = await res.json();
+  const menuOverrides: ManagedMenuItem[] = (data.menuItems || []).map(
+    (row: Record<string, unknown>) => ({
+      id: String(row.id),
+      name: String(row.name),
+      category: row.category as ManagedMenuItem['category'],
+      subCategory: (row.sub_category as string) || undefined,
+      dietary: row.dietary as ManagedMenuItem['dietary'],
+      description: String(row.description || ''),
+      price: row.price !== null && row.price !== undefined ? Number(row.price) : undefined,
+      variants: (row.variants as ManagedMenuItem['variants']) || undefined,
+      image: (row.image as string) || undefined,
+      unitLabel: (row.unit_label as string) || undefined,
+      inStock: row.in_stock !== false,
+      isCustom: Boolean(row.is_custom),
+      isChefSpecial: Boolean(row.is_chef_special),
+      isBestseller: Boolean(row.is_bestseller),
+      isSpicy: Boolean(row.is_spicy),
+      isShareable: Boolean(row.is_shareable),
+    })
+  );
+  const settingsMap: {
+    theme?: Partial<ThemeSettings>;
+    billing?: Partial<BillingSettings>;
+    payments?: Partial<PaymentSettings>;
+  } = {};
+  for (const row of (data.settings || []) as { key: string; value: unknown }[]) {
+    if (row.key === 'theme') settingsMap.theme = row.value as Partial<ThemeSettings>;
+    else if (row.key === 'billing') settingsMap.billing = row.value as Partial<BillingSettings>;
+    else if (row.key === 'payments') settingsMap.payments = row.value as Partial<PaymentSettings>;
+  }
+  return { menuOverrides, settingsMap, error: null };
+}
+
+export async function renderPullLiveDelta(config: RenderApiConfig) {
+  const res = await fetch(apiUrl(config, '/api/delta'), { headers: buildHeaders(config) });
+  if (!res.ok) {
+    return {
+      orders: [] as StoreOrder[],
+      reservations: [] as StoredReservation[],
+      customers: [] as CustomerRecord[],
+      error: `HTTP ${res.status}`,
+    };
+  }
+  const data = await res.json();
+  const customers: CustomerRecord[] = (data.customers || []).map((row: Record<string, unknown>) => ({
+    id: String(row.id),
+    phone: String(row.phone),
+    name: String(row.name),
+    email: String(row.email || ''),
+    lastAddress: String(row.last_address || ''),
+    totalOrders: Number(row.total_orders || 0),
+    totalSpent: Number(row.total_spent || 0),
+    totalReservations: Number(row.total_reservations || 0),
+    notes: String(row.notes || ''),
+    lastSeenAt: String(row.last_seen_at),
+    createdAt: String(row.created_at),
+  }));
+  const orders: StoreOrder[] = (data.orders || []).map((row: Record<string, unknown>) => ({
+    orderId: String(row.order_id),
+    createdAtIso: String(row.created_at),
+    placedAt: String(row.placed_at),
+    mode: row.mode as StoreOrder['mode'],
+    status: row.status as OrderStatus,
+    paymentStatus: row.payment_status as PaymentStatus,
+    paymentMethod: row.payment_method as StoreOrder['paymentMethod'],
+    transactionRef: String(row.transaction_ref || ''),
+    customerName: String(row.customer_name),
+    customerPhone: String(row.customer_phone),
+    addressOrTable: String(row.address_or_table || ''),
+    spiceLevel: (row.spice_level || 'Medium') as StoreOrder['spiceLevel'],
+    notes: String(row.notes || ''),
+    items: Array.isArray(row.items) ? (row.items as StoreOrder['items']) : [],
+    subtotal: Number(row.subtotal || 0),
+    discount: Number(row.discount || 0),
+    promoCode: (row.promo_code as string) || null,
+    serviceCharge: Number(row.service_charge || 0),
+    deliveryFee: Number(row.delivery_fee || 0),
+    packagingFee: Number(row.packaging_fee || 0),
+    gst: Number(row.gst || 0),
+    total: Number(row.total || 0),
+    estimatedMinutes: Number(row.estimated_minutes || 30),
+  }));
+  const reservations: StoredReservation[] = (data.reservations || []).map(
+    (row: Record<string, unknown>) => ({
+      refId: String(row.ref_id),
+      spaceName: String(row.space_name),
+      date: String(row.reservation_date),
+      timeSlot: String(row.time_slot),
+      guests: Number(row.guests || 4),
+      occasion: String(row.occasion || 'Family Dinner'),
+      name: String(row.customer_name),
+      phone: String(row.customer_phone),
+      requests: String(row.requests || ''),
+      status: (row.status || 'confirmed') as ReservationStatus,
+      createdAtIso: String(row.created_at),
+    })
+  );
+  return { customers, orders, reservations, error: null };
 }
 
 function apiUrl(config: RenderApiConfig, path: string): string {
@@ -271,9 +445,14 @@ export const renderSaveSetting = <T,>(
   config: RenderApiConfig,
   key: 'theme' | 'billing' | 'payments',
   value: T
-) =>
-  fetch(apiUrl(config, `/api/settings/${key}`), {
+) => {
+  const safeValue =
+    key === 'theme' && value && typeof value === 'object'
+      ? sanitizePublicTheme(value as unknown as ThemeSettings)
+      : value;
+  return fetch(apiUrl(config, `/api/settings/${key}`), {
     method: 'POST',
     headers: buildHeaders(config),
-    body: JSON.stringify(value),
+    body: JSON.stringify(safeValue),
   });
+};

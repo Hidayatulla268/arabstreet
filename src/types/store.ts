@@ -11,7 +11,7 @@ export type OrderStatus =
 
 export type PaymentStatus = 'paid' | 'pending' | 'refunded';
 
-export type PaymentMethod = 'upi' | 'card' | 'netbanking' | 'cod' | 'table';
+export type PaymentMethod = 'upi' | 'razorpay' | 'card' | 'netbanking' | 'cod' | 'table';
 
 export type BillingStyleId = 'royal-emerald' | 'ivory-classic' | 'thermal-pos';
 
@@ -142,6 +142,8 @@ export interface PaymentSettings {
   upiEnabled: boolean;
   upiId: string;
   upiMerchantName: string;
+  razorpayEnabled?: boolean;
+  razorpayKeyId?: string;
   cardEnabled: boolean;
   netbankingEnabled: boolean;
   codEnabled: boolean;

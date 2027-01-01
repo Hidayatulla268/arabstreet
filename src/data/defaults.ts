@@ -240,11 +240,13 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   upiEnabled: true,
   upiId: 'arabstreet@upi',
   upiMerchantName: 'Arab Street Family Restaurant',
+  razorpayEnabled: false,
+  razorpayKeyId: '',
   cardEnabled: true,
   netbankingEnabled: true,
   codEnabled: true,
   tablePayEnabled: true,
-  gatewayMode: 'demo-instant',
+  gatewayMode: 'manual-verify',
   gatewayLabel: 'Arab Street Secure Pay',
 };
 

@@ -1,7 +1,9 @@
 import {
   dbDeleteMenuItem,
   dbPullAll,
+  dbPullPublicCatalog,
   dbSaveSetting,
+  dbSubmitGuestCustomerRpc,
   dbUpdateOrderField,
   dbUpdateReservationStatus,
   dbUpsertCustomer,
@@ -13,6 +15,7 @@ import {
 import {
   renderDeleteMenuItem,
   renderPullAll,
+  renderPullPublicCatalog,
   renderSaveSetting,
   renderUpdateOrderField,
   renderUpdateReservationStatus,
@@ -41,6 +44,34 @@ export interface ActiveBackendContext {
   provider: DatabaseProvider;
   supabaseConfig: DbConfig | null;
   renderConfig: RenderApiConfig | null;
+}
+
+export async function unifiedPullPublicCatalog(ctx: ActiveBackendContext) {
+  if (ctx.provider === 'render-api' && ctx.renderConfig) {
+    return renderPullPublicCatalog(ctx.renderConfig);
+  }
+  const client = getSupabaseClient(ctx.supabaseConfig);
+  if (!client) return null;
+  return dbPullPublicCatalog(client);
+}
+
+export function unifiedSubmitGuestCustomer(
+  ctx: ActiveBackendContext,
+  payload: {
+    phone: string;
+    name: string;
+    address?: string;
+    orderTotal?: number;
+    isOrder?: boolean;
+    isReservation?: boolean;
+  }
+) {
+  // In Render API mode, POST /api/orders and POST /api/reservations update customers server-side
+  if (ctx.provider === 'render-api') {
+    return Promise.resolve();
+  }
+  const client = getSupabaseClient(ctx.supabaseConfig);
+  return client ? dbSubmitGuestCustomerRpc(client, payload) : Promise.resolve();
 }
 
 export async function unifiedPullAll(ctx: ActiveBackendContext) {

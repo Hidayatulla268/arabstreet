@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { sanitizePublicTheme } from './security';
 import type {
   BillingSettings,
   CustomerRecord,
@@ -61,7 +62,11 @@ export function getSupabaseClient(config?: DbConfig | null): SupabaseClient | nu
   const fingerprint = `${effective.supabaseUrl}::${effective.supabaseAnonKey.slice(0, 12)}`;
   if (cachedClient && cachedKey === fingerprint) return cachedClient;
   cachedClient = createClient(effective.supabaseUrl, effective.supabaseAnonKey, {
-    auth: { persistSession: false },
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: false,
+    },
   });
   cachedKey = fingerprint;
   return cachedClient;
@@ -77,7 +82,8 @@ export async function testSupabaseConnection(config: DbConfig): Promise<{ ok: bo
     const client = createClient(config.supabaseUrl.trim(), config.supabaseAnonKey.trim(), {
       auth: { persistSession: false },
     });
-    const { error } = await client.from('orders').select('order_id').limit(1);
+    // Query publicly readable menu_items so strict RLS on orders never breaks connection test
+    const { error } = await client.from('menu_items').select('id').limit(1);
     if (error) {
       return { ok: false, error: error.message };
     }
@@ -85,6 +91,83 @@ export async function testSupabaseConnection(config: DbConfig): Promise<{ ok: bo
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Connection failed' };
   }
+}
+
+export async function supabaseSignInOwner(
+  config: DbConfig | null,
+  email: string,
+  password: string
+): Promise<{ ok: boolean; email?: string; error?: string }> {
+  const client = getSupabaseClient(config);
+  if (!client) return { ok: false, error: 'Supabase is not configured.' };
+  const { data, error } = await client.auth.signInWithPassword({
+    email: email.trim(),
+    password,
+  });
+  if (error || !data.session) {
+    return { ok: false, error: error?.message || 'Sign-in failed.' };
+  }
+  // Verify the signed-in account is authorized inside public.owner_users
+  const { data: ownerRow, error: ownerErr } = await client
+    .from('owner_users')
+    .select('role')
+    .eq('user_id', data.user.id)
+    .maybeSingle();
+  if (ownerErr || !ownerRow) {
+    await client.auth.signOut();
+    return {
+      ok: false,
+      error: 'Account signed in, but is not authorized in public.owner_users. Add its UUID in Supabase SQL Editor.',
+    };
+  }
+  return { ok: true, email: data.user.email };
+}
+
+export async function supabaseSignOutOwner(config: DbConfig | null) {
+  const client = getSupabaseClient(config);
+  if (client) await client.auth.signOut();
+}
+
+export async function supabaseGetActiveOwner(
+  config: DbConfig | null
+): Promise<{ authenticated: boolean; email?: string }> {
+  const client = getSupabaseClient(config);
+  if (!client) return { authenticated: false };
+  const { data } = await client.auth.getSession();
+  const user = data.session?.user;
+  if (!user) return { authenticated: false };
+  const { data: ownerRow } = await client
+    .from('owner_users')
+    .select('role')
+    .eq('user_id', user.id)
+    .maybeSingle();
+  if (!ownerRow) return { authenticated: false };
+  return { authenticated: true, email: user.email };
+}
+
+/**
+ * Safe anonymous customer upsert via SECURITY DEFINER RPC.
+ * Never grants SELECT/read access to other customers' data.
+ */
+export async function dbSubmitGuestCustomerRpc(
+  client: SupabaseClient,
+  payload: {
+    phone: string;
+    name: string;
+    address?: string;
+    orderTotal?: number;
+    isOrder?: boolean;
+    isReservation?: boolean;
+  }
+) {
+  return client.rpc('upsert_customer_from_guest', {
+    p_phone: payload.phone,
+    p_name: payload.name,
+    p_address: payload.address || '',
+    p_order_total: payload.orderTotal ?? 0,
+    p_is_order: Boolean(payload.isOrder),
+    p_is_reservation: Boolean(payload.isReservation),
+  });
 }
 
 // ============================================================================
@@ -110,34 +193,31 @@ export async function dbUpsertCustomer(client: SupabaseClient, c: CustomerRecord
 }
 
 export async function dbUpsertOrder(client: SupabaseClient, o: StoreOrder) {
-  return client.from('orders').upsert(
-    {
-      order_id: o.orderId,
-      customer_phone: o.customerPhone,
-      customer_name: o.customerName,
-      address_or_table: o.addressOrTable,
-      mode: o.mode,
-      status: o.status,
-      payment_status: o.paymentStatus,
-      payment_method: o.paymentMethod,
-      transaction_ref: o.transactionRef,
-      spice_level: o.spiceLevel,
-      notes: o.notes,
-      items: o.items,
-      subtotal: o.subtotal,
-      discount: o.discount,
-      promo_code: o.promoCode || null,
-      service_charge: o.serviceCharge,
-      delivery_fee: o.deliveryFee,
-      packaging_fee: o.packagingFee,
-      gst: o.gst,
-      total: o.total,
-      estimated_minutes: o.estimatedMinutes,
-      placed_at: o.placedAt,
-      created_at: o.createdAtIso,
-    },
-    { onConflict: 'order_id' }
-  );
+  return client.from('orders').insert({
+    order_id: o.orderId,
+    customer_phone: o.customerPhone,
+    customer_name: o.customerName,
+    address_or_table: o.addressOrTable,
+    mode: o.mode,
+    status: o.status,
+    payment_status: o.paymentStatus,
+    payment_method: o.paymentMethod,
+    transaction_ref: o.transactionRef,
+    spice_level: o.spiceLevel,
+    notes: o.notes,
+    items: o.items,
+    subtotal: o.subtotal,
+    discount: o.discount,
+    promo_code: o.promoCode || null,
+    service_charge: o.serviceCharge,
+    delivery_fee: o.deliveryFee,
+    packaging_fee: o.packagingFee,
+    gst: o.gst,
+    total: o.total,
+    estimated_minutes: o.estimatedMinutes,
+    placed_at: o.placedAt,
+    created_at: o.createdAtIso,
+  });
 }
 
 export async function dbUpdateOrderField(
@@ -149,22 +229,19 @@ export async function dbUpdateOrderField(
 }
 
 export async function dbUpsertReservation(client: SupabaseClient, r: StoredReservation) {
-  return client.from('reservations').upsert(
-    {
-      ref_id: r.refId,
-      customer_phone: r.phone,
-      customer_name: r.name,
-      space_name: r.spaceName,
-      reservation_date: r.date,
-      time_slot: r.timeSlot,
-      guests: r.guests,
-      occasion: r.occasion,
-      requests: r.requests,
-      status: r.status,
-      created_at: r.createdAtIso,
-    },
-    { onConflict: 'ref_id' }
-  );
+  return client.from('reservations').insert({
+    ref_id: r.refId,
+    customer_phone: r.phone,
+    customer_name: r.name,
+    space_name: r.spaceName,
+    reservation_date: r.date,
+    time_slot: r.timeSlot,
+    guests: r.guests,
+    occasion: r.occasion,
+    requests: r.requests,
+    status: r.status,
+    created_at: r.createdAtIso,
+  });
 }
 
 export async function dbUpdateReservationStatus(
@@ -209,10 +286,68 @@ export async function dbSaveSetting<T>(
   key: 'theme' | 'billing' | 'payments',
   value: T
 ) {
+  const safeValue =
+    key === 'theme' && value && typeof value === 'object'
+      ? sanitizePublicTheme(value as unknown as ThemeSettings)
+      : value;
   return client.from('site_settings').upsert(
-    { key, value, updated_at: new Date().toISOString() },
+    { key, value: safeValue, updated_at: new Date().toISOString() },
     { onConflict: 'key' }
   );
+}
+
+/**
+ * Public catalog sync for anonymous visitors: ONLY menu_items & non-secret site_settings.
+ * Zero customer PII is ever queried before owner authentication.
+ */
+export async function dbPullPublicCatalog(client: SupabaseClient) {
+  const [menuRes, settingsRes] = await Promise.all([
+    client.from('menu_items').select('*'),
+    client.from('site_settings').select('key, value'),
+  ]);
+
+  const menuOverrides: ManagedMenuItem[] = (menuRes.data || []).map((row) => ({
+    id: String(row.id),
+    name: String(row.name),
+    category: row.category,
+    subCategory: row.sub_category || undefined,
+    dietary: row.dietary,
+    description: String(row.description || ''),
+    price: row.price !== null && row.price !== undefined ? Number(row.price) : undefined,
+    variants: row.variants || undefined,
+    image: row.image || undefined,
+    unitLabel: row.unit_label || undefined,
+    inStock: row.in_stock !== false,
+    isCustom: Boolean(row.is_custom),
+    isChefSpecial: Boolean(row.is_chef_special),
+    isBestseller: Boolean(row.is_bestseller),
+    isSpicy: Boolean(row.is_spicy),
+    isShareable: Boolean(row.is_shareable),
+  }));
+
+  const settingsMap: {
+    theme?: Partial<ThemeSettings>;
+    billing?: Partial<BillingSettings>;
+    payments?: Partial<PaymentSettings>;
+  } = {};
+  for (const row of settingsRes.data || []) {
+    if (row.key === 'theme') {
+      const clean = { ...(row.value as Record<string, unknown>) };
+      delete clean.ownerPin;
+      settingsMap.theme = clean as Partial<ThemeSettings>;
+    } else if (row.key === 'billing') {
+      settingsMap.billing = row.value as Partial<BillingSettings>;
+    } else if (row.key === 'payments') {
+      settingsMap.payments = row.value as Partial<PaymentSettings>;
+    }
+  }
+
+  const firstError = menuRes.error || settingsRes.error;
+  return {
+    menuOverrides,
+    settingsMap,
+    error: firstError ? firstError.message : null,
+  };
 }
 
 export async function dbPullAll(client: SupabaseClient) {

@@ -2,7 +2,7 @@ import type { DietaryType } from '../data/menu';
 
 export type OrderMode = 'delivery' | 'dine-in' | 'pickup';
 export type SpiceLevel = 'Mild' | 'Medium' | 'Royal Spicy';
-export type PaymentMethod = 'upi' | 'card' | 'cod' | 'table';
+export type PaymentMethod = 'upi' | 'razorpay' | 'card' | 'netbanking' | 'cod' | 'table';
 
 export interface CartItem {
   key: string; // `${itemId}::${variantId || 'base'}`

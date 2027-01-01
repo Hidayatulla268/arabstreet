@@ -16,12 +16,19 @@ import {
   isEnvConfigured,
   resetSupabaseClient,
   saveDbConfig,
+  supabaseGetActiveOwner,
+  supabaseSignInOwner,
+  supabaseSignOutOwner,
   testSupabaseConnection,
 } from '../lib/supabase';
 import {
   getSavedProvider,
   getSavedRenderConfig,
   isRenderEnvConfigured,
+  renderCheckOwnerSession,
+  renderLoginOwner,
+  renderLogoutOwner,
+  renderPullLiveDelta,
   saveProvider,
   saveRenderConfig,
   testRenderApiConnection,
@@ -31,7 +38,9 @@ import {
 import {
   unifiedDeleteMenuItem,
   unifiedPullAll,
+  unifiedPullPublicCatalog,
   unifiedSaveSetting,
+  unifiedSubmitGuestCustomer,
   unifiedUpdateOrderField,
   unifiedUpdateReservationStatus,
   unifiedUpsertCustomer,
@@ -40,6 +49,7 @@ import {
   unifiedUpsertReservation,
   type ActiveBackendContext,
 } from '../lib/database';
+import { sanitizePublicTheme } from '../lib/security';
 import type {
   BillingSettings,
   CustomerRecord,
@@ -84,6 +94,11 @@ interface StoreContextValue {
   lastSyncedAt: string | null;
   latestIncomingOrder: StoreOrder | null;
   dismissIncomingOrder: () => void;
+  isOwnerAuthenticated: boolean;
+  ownerEmail: string | null;
+  loginOwnerSupabase: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  loginOwnerRender: (password: string) => Promise<{ ok: boolean; error?: string }>;
+  logoutOwner: () => Promise<void>;
   formatPrice: (amount: number) => string;
   // Menu actions
   addMenuItem: (input: NewMenuItemInput) => ManagedMenuItem;
@@ -291,15 +306,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       MENU_ITEMS.map((item) => ({ ...item, inStock: true }))
     )
   );
-  const [orders, setOrders] = useState<StoreOrder[]>(() =>
-    loadJson<StoreOrder[]>(STORAGE_KEYS.orders, SAMPLE_ORDERS)
-  );
-  const [customers, setCustomers] = useState<CustomerRecord[]>(() =>
-    loadJson<CustomerRecord[]>(STORAGE_KEYS.customers, SAMPLE_CUSTOMERS)
-  );
-  const [reservations, setReservations] = useState<StoredReservation[]>(() =>
-    loadJson<StoredReservation[]>(STORAGE_KEYS.reservations, SAMPLE_RESERVATIONS)
-  );
+  const [orders, setOrders] = useState<StoreOrder[]>(() => {
+    const p = getSavedProvider();
+    const hasCloud = p === 'render-api' ? Boolean(getSavedRenderConfig()) : Boolean(getSavedDbConfig());
+    return hasCloud ? [] : loadJson<StoreOrder[]>(STORAGE_KEYS.orders, SAMPLE_ORDERS);
+  });
+  const [customers, setCustomers] = useState<CustomerRecord[]>(() => {
+    const p = getSavedProvider();
+    const hasCloud = p === 'render-api' ? Boolean(getSavedRenderConfig()) : Boolean(getSavedDbConfig());
+    return hasCloud ? [] : loadJson<CustomerRecord[]>(STORAGE_KEYS.customers, SAMPLE_CUSTOMERS);
+  });
+  const [reservations, setReservations] = useState<StoredReservation[]>(() => {
+    const p = getSavedProvider();
+    const hasCloud = p === 'render-api' ? Boolean(getSavedRenderConfig()) : Boolean(getSavedDbConfig());
+    return hasCloud ? [] : loadJson<StoredReservation[]>(STORAGE_KEYS.reservations, SAMPLE_RESERVATIONS);
+  });
   const [theme, setTheme] = useState<ThemeSettings>(() => {
     const saved = loadJson<Partial<ThemeSettings>>(STORAGE_KEYS.theme, {});
     return {
@@ -345,6 +366,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [dbError, setDbError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [latestIncomingOrder, setLatestIncomingOrder] = useState<StoreOrder | null>(null);
+  const [isOwnerAuthenticated, setIsOwnerAuthenticated] = useState(false);
+  const [ownerEmail, setOwnerEmail] = useState<string | null>(null);
+
+  const hasCloudBackend =
+    (dbProvider === 'supabase' && Boolean(dbConfig)) ||
+    (dbProvider === 'render-api' && Boolean(renderConfig));
 
   const knownOrderIdsRef = useRef<Set<string>>(new Set());
   const hasSyncedOnceRef = useRef(false);
@@ -370,37 +397,51 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [menuItems]);
 
+  // Persist customer PII locally ONLY in offline demo mode; NEVER cache cloud customer PII in browser localStorage
   useEffect(() => {
     try {
+      if (hasCloudBackend) {
+        localStorage.removeItem(STORAGE_KEYS.orders);
+        return;
+      }
       localStorage.setItem(STORAGE_KEYS.orders, JSON.stringify(orders));
     } catch {
       /* ignore */
     }
-  }, [orders]);
+  }, [orders, hasCloudBackend]);
 
   useEffect(() => {
     try {
+      if (hasCloudBackend) {
+        localStorage.removeItem(STORAGE_KEYS.customers);
+        return;
+      }
       localStorage.setItem(STORAGE_KEYS.customers, JSON.stringify(customers));
     } catch {
       /* ignore */
     }
-  }, [customers]);
+  }, [customers, hasCloudBackend]);
 
   useEffect(() => {
     try {
+      if (hasCloudBackend) {
+        localStorage.removeItem(STORAGE_KEYS.reservations);
+        return;
+      }
       localStorage.setItem(STORAGE_KEYS.reservations, JSON.stringify(reservations));
     } catch {
       /* ignore */
     }
-  }, [reservations]);
+  }, [reservations, hasCloudBackend]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEYS.theme, JSON.stringify(theme));
+      const safeTheme = hasCloudBackend ? sanitizePublicTheme(theme) : theme;
+      localStorage.setItem(STORAGE_KEYS.theme, JSON.stringify(safeTheme));
     } catch {
       /* ignore */
     }
-  }, [theme]);
+  }, [theme, hasCloudBackend]);
 
   useEffect(() => {
     try {
@@ -587,11 +628,85 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     pullRef.current = pullAllFromCloud;
   }, [pullAllFromCloud]);
 
-  // Auto-connect on startup + live Realtime WebSocket + 5s silent background polling
+  // 1. Check existing owner session + load ONLY public catalog (menu + non-secret settings) for visitors
   useEffect(() => {
     const hasSupabase = dbProvider === 'supabase' && Boolean(dbConfig);
     const hasRender = dbProvider === 'render-api' && Boolean(renderConfig);
-    if (!hasSupabase && !hasRender) return;
+    if (!hasSupabase && !hasRender) {
+      setIsOwnerAuthenticated(false);
+      setOwnerEmail(null);
+      return;
+    }
+
+    let cancelled = false;
+    const ctx: ActiveBackendContext = {
+      provider: dbProvider,
+      supabaseConfig: dbConfig,
+      renderConfig,
+    };
+
+    (async () => {
+      try {
+        const pub = await unifiedPullPublicCatalog(ctx);
+        if (!cancelled && pub && !pub.error) {
+          if (pub.menuOverrides.length > 0) {
+            setMenuItems((prev) => {
+              const byId = new Map<string, ManagedMenuItem>(prev.map((m) => [m.id, m]));
+              let changed = false;
+              for (const row of pub.menuOverrides) {
+                if (JSON.stringify(byId.get(row.id)) !== JSON.stringify(row)) {
+                  byId.set(row.id, row);
+                  changed = true;
+                }
+              }
+              return changed ? Array.from(byId.values()) : prev;
+            });
+          }
+          if (pub.settingsMap.theme) {
+            setTheme((prev) => ({ ...prev, ...pub.settingsMap.theme }));
+          }
+          if (pub.settingsMap.billing) {
+            setBilling((prev) => ({ ...prev, ...pub.settingsMap.billing }));
+          }
+          if (pub.settingsMap.payments) {
+            setPayments((prev) => ({ ...prev, ...pub.settingsMap.payments }));
+          }
+          setDbState('connected');
+          setDbError(null);
+        } else if (!cancelled && pub?.error) {
+          setDbState('error');
+          setDbError(pub.error);
+        }
+      } catch {
+        /* ignore transient catalog error */
+      }
+
+      // Restore owner session if already signed in
+      if (hasSupabase) {
+        const session = await supabaseGetActiveOwner(dbConfig);
+        if (!cancelled && session.authenticated) {
+          setIsOwnerAuthenticated(true);
+          setOwnerEmail(session.email || null);
+        }
+      } else if (hasRender && renderConfig) {
+        const ok = await renderCheckOwnerSession(renderConfig);
+        if (!cancelled && ok) {
+          setIsOwnerAuthenticated(true);
+          setOwnerEmail('Owner');
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [dbProvider, dbConfig, renderConfig]);
+
+  // 2. Owner-only live sync: orders/customers/reservations & Realtime ONLY run AFTER owner auth!
+  useEffect(() => {
+    const hasSupabase = dbProvider === 'supabase' && Boolean(dbConfig);
+    const hasRender = dbProvider === 'render-api' && Boolean(renderConfig);
+    if ((!hasSupabase && !hasRender) || !isOwnerAuthenticated) return;
 
     const ctx: ActiveBackendContext = {
       provider: dbProvider,
@@ -599,73 +714,80 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       renderConfig,
     };
 
-    // 1. Initial full sync immediately
+    // Initial full authenticated sync
     void pullRef.current(ctx, false);
 
-    // 2. Fast 2.5s lightweight delta poll (orders/reservations/customers only — skips heavy menu photos!)
+    // Lightweight 2.5s delta poll (skips heavy menu photos on BOTH Supabase & Render!)
     const fastTick = async () => {
       if (document.visibilityState !== 'visible' || isPullingRef.current) return;
-      if (hasSupabase) {
-        const client = getSupabaseClient(dbConfig);
-        if (!client) return;
-        isPullingRef.current = true;
-        try {
-          const delta = await dbPullLiveDelta(client);
-          if (!delta.error) {
-            if (hasSyncedOnceRef.current) {
-              const brandNew = delta.orders.find((o) => !knownOrderIdsRef.current.has(o.orderId));
-              if (brandNew) {
-                setLatestIncomingOrder(brandNew);
-                playNewOrderChime();
-              }
+      isPullingRef.current = true;
+      try {
+        const delta = hasSupabase
+          ? (() => {
+              const client = getSupabaseClient(dbConfig);
+              return client ? dbPullLiveDelta(client) : null;
+            })()
+          : renderConfig
+            ? renderPullLiveDelta(renderConfig)
+            : null;
+        if (!delta) return;
+        const resolved = await delta;
+        if (!resolved.error) {
+          if (hasSyncedOnceRef.current) {
+            const brandNew = resolved.orders.find((o) => !knownOrderIdsRef.current.has(o.orderId));
+            if (brandNew) {
+              setLatestIncomingOrder(brandNew);
+              playNewOrderChime();
             }
-            for (const o of delta.orders) knownOrderIdsRef.current.add(o.orderId);
-            hasSyncedOnceRef.current = true;
+          }
+          for (const o of resolved.orders) knownOrderIdsRef.current.add(o.orderId);
+          hasSyncedOnceRef.current = true;
 
-            if (delta.orders.length > 0) {
-              setOrders((prev) =>
-                prev.length === delta.orders.length &&
-                prev.every(
-                  (p, i) =>
-                    p.orderId === delta.orders[i]?.orderId &&
-                    p.status === delta.orders[i]?.status &&
-                    p.paymentStatus === delta.orders[i]?.paymentStatus
-                )
-                  ? prev
-                  : delta.orders
-              );
-            }
-            if (delta.reservations.length > 0) {
-              setReservations((prev) =>
-                prev.length === delta.reservations.length &&
-                prev.every(
-                  (p, i) =>
-                    p.refId === delta.reservations[i]?.refId &&
-                    p.status === delta.reservations[i]?.status
-                )
-                  ? prev
-                  : delta.reservations
-              );
-            }
-            const reconciled = reconcileCustomers(delta.customers, delta.orders, delta.reservations);
-            if (reconciled.length > 0) {
-              setCustomers((prev) =>
-                prev.length === reconciled.length && prev[0]?.lastSeenAt === reconciled[0]?.lastSeenAt
-                  ? prev
-                  : reconciled
-              );
-            }
-            setLastSyncedAt(
-              new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+          if (resolved.orders.length > 0) {
+            setOrders((prev) =>
+              prev.length === resolved.orders.length &&
+              prev.every(
+                (p, i) =>
+                  p.orderId === resolved.orders[i]?.orderId &&
+                  p.status === resolved.orders[i]?.status &&
+                  p.paymentStatus === resolved.orders[i]?.paymentStatus
+              )
+                ? prev
+                : resolved.orders
             );
           }
-        } catch {
-          /* ignore transient background tick error */
-        } finally {
-          isPullingRef.current = false;
+          if (resolved.reservations.length > 0) {
+            setReservations((prev) =>
+              prev.length === resolved.reservations.length &&
+              prev.every(
+                (p, i) =>
+                  p.refId === resolved.reservations[i]?.refId &&
+                  p.status === resolved.reservations[i]?.status
+              )
+                ? prev
+                : resolved.reservations
+            );
+          }
+          const reconciled = reconcileCustomers(
+            resolved.customers,
+            resolved.orders,
+            resolved.reservations
+          );
+          if (reconciled.length > 0) {
+            setCustomers((prev) =>
+              prev.length === reconciled.length && prev[0]?.lastSeenAt === reconciled[0]?.lastSeenAt
+                ? prev
+                : reconciled
+            );
+          }
+          setLastSyncedAt(
+            new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+          );
         }
-      } else {
-        void pullRef.current(ctx, true);
+      } catch {
+        /* ignore transient background tick error */
+      } finally {
+        isPullingRef.current = false;
       }
     };
 
@@ -673,14 +795,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       void fastTick();
     }, 2500);
 
-    // 3. Occasional 30s full sync for menu/theme/billing changes
+    // 30s full sync for menu/theme/billing changes
     const fullIntervalId = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void pullRef.current(ctx, true);
       }
     }, 30000);
 
-    // 4. Instant refresh when switching back to this tab / waking phone
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
         void fastTick();
@@ -689,13 +810,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onVisible);
 
-    // 5. Instant Supabase Realtime push subscription (0ms latency when publication is enabled)
+    // Instant Supabase Realtime push (authenticated owner session only)
     let cleanupChannel: (() => void) | undefined;
     if (hasSupabase) {
       const client = getSupabaseClient(dbConfig);
       if (client) {
         const channel = client
-          .channel('arab-street-live-sync')
+          .channel('arab-street-owner-live-sync')
           .on(
             'postgres_changes',
             { event: '*', schema: 'public', table: 'orders' },
@@ -736,7 +857,50 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       cleanupChannel?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dbProvider, dbConfig, renderConfig]);
+  }, [dbProvider, dbConfig, renderConfig, isOwnerAuthenticated]);
+
+  const loginOwnerSupabase = useCallback(
+    async (email: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+      const res = await supabaseSignInOwner(dbConfig, email, password);
+      if (res.ok) {
+        setIsOwnerAuthenticated(true);
+        setOwnerEmail(res.email || email.trim());
+      }
+      return res;
+    },
+    [dbConfig]
+  );
+
+  const loginOwnerRender = useCallback(
+    async (password: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!renderConfig) return { ok: false, error: 'Render API is not configured.' };
+      const res = await renderLoginOwner(renderConfig, password);
+      if (res.ok) {
+        setIsOwnerAuthenticated(true);
+        setOwnerEmail('Owner');
+      }
+      return res;
+    },
+    [renderConfig]
+  );
+
+  const logoutOwner = useCallback(async () => {
+    if (dbProvider === 'supabase') {
+      await supabaseSignOutOwner(dbConfig);
+    } else if (dbProvider === 'render-api') {
+      await renderLogoutOwner(renderConfig);
+    }
+    setIsOwnerAuthenticated(false);
+    setOwnerEmail(null);
+    hasSyncedOnceRef.current = false;
+    knownOrderIdsRef.current.clear();
+    if (hasCloudBackend) {
+      // Wipe customer PII from browser memory immediately on sign-out
+      setOrders([]);
+      setCustomers([]);
+      setReservations([]);
+    }
+  }, [dbProvider, dbConfig, renderConfig, hasCloudBackend]);
 
   const connectDatabase = useCallback(
     async (config: DbConfig): Promise<{ ok: boolean; error?: string }> => {
@@ -757,14 +921,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setDbProvider('supabase');
       setDbConfig(cleaned);
       setDbError(null);
-      await pullAllFromCloud({
-        provider: 'supabase',
-        supabaseConfig: cleaned,
-        renderConfig,
-      });
+      setIsOwnerAuthenticated(false);
+      setOwnerEmail(null);
+      setDbState('connected');
       return { ok: true };
     },
-    [pullAllFromCloud, renderConfig]
+    []
   );
 
   const connectRenderDatabase = useCallback(
@@ -785,36 +947,35 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setDbProvider('render-api');
       setRenderConfig(cleaned);
       setDbError(null);
-      await pullAllFromCloud({
-        provider: 'render-api',
-        supabaseConfig: dbConfig,
-        renderConfig: cleaned,
-      });
+      setIsOwnerAuthenticated(false);
+      setOwnerEmail(null);
+      setDbState('connected');
       return { ok: true };
     },
-    [pullAllFromCloud, dbConfig]
+    []
   );
 
   const switchDbProvider = useCallback(
     (provider: DatabaseProvider) => {
       saveProvider(provider);
       setDbProvider(provider);
+      setIsOwnerAuthenticated(false);
+      setOwnerEmail(null);
       const hasConfig = provider === 'render-api' ? Boolean(renderConfig) : Boolean(dbConfig);
       if (hasConfig) {
-        void pullAllFromCloud({
-          provider,
-          supabaseConfig: dbConfig,
-          renderConfig,
-        });
+        setDbState('connected');
+        setDbError(null);
       } else {
         setDbState('local');
         setDbError(null);
       }
     },
-    [dbConfig, renderConfig, pullAllFromCloud]
+    [dbConfig, renderConfig]
   );
 
   const disconnectDatabase = useCallback(() => {
+    setIsOwnerAuthenticated(false);
+    setOwnerEmail(null);
     if (dbProvider === 'render-api') {
       saveRenderConfig(null);
       setRenderConfig(null);
@@ -985,18 +1146,32 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // ---- Order actions ----
   const recordOrder = useCallback(
     (order: StoreOrder) => {
-      knownOrderIdsRef.current.add(order.orderId);
-      setOrders((prev) => [order, ...prev]);
-      const cust = upsertCustomerLocally({
-        phone: order.customerPhone,
-        name: order.customerName,
-        address: order.addressOrTable,
-        addOrderTotal: order.total,
+      // Under strict cloud RLS, public orders must start as 'new' / 'pending'
+      // until verified by the Razorpay webhook or an authenticated owner.
+      const safeOrder: StoreOrder =
+        hasCloudBackend && !isOwnerAuthenticated
+          ? { ...order, status: 'new', paymentStatus: 'pending' }
+          : order;
+      knownOrderIdsRef.current.add(safeOrder.orderId);
+      if (!hasCloudBackend || isOwnerAuthenticated) {
+        setOrders((prev) => [safeOrder, ...prev]);
+        upsertCustomerLocally({
+          phone: safeOrder.customerPhone,
+          name: safeOrder.customerName,
+          address: safeOrder.addressOrTable,
+          addOrderTotal: safeOrder.total,
+        });
+      }
+      void unifiedUpsertOrder(backendCtx, safeOrder);
+      void unifiedSubmitGuestCustomer(backendCtx, {
+        phone: safeOrder.customerPhone,
+        name: safeOrder.customerName,
+        address: safeOrder.addressOrTable,
+        orderTotal: safeOrder.total,
+        isOrder: true,
       });
-      void unifiedUpsertOrder(backendCtx, order);
-      void unifiedUpsertCustomer(backendCtx, cust);
     },
-    [dbProvider, dbConfig, renderConfig, upsertCustomerLocally]
+    [dbProvider, dbConfig, renderConfig, hasCloudBackend, isOwnerAuthenticated, upsertCustomerLocally]
   );
 
   const updateOrderStatus = useCallback(
@@ -1044,16 +1219,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // ---- Reservation actions ----
   const recordReservation = useCallback(
     (reservation: StoredReservation) => {
-      setReservations((prev) => [reservation, ...prev]);
-      const cust = upsertCustomerLocally({
+      if (!hasCloudBackend || isOwnerAuthenticated) {
+        setReservations((prev) => [reservation, ...prev]);
+        upsertCustomerLocally({
+          phone: reservation.phone,
+          name: reservation.name,
+          addReservation: true,
+        });
+      }
+      void unifiedUpsertReservation(backendCtx, reservation);
+      void unifiedSubmitGuestCustomer(backendCtx, {
         phone: reservation.phone,
         name: reservation.name,
-        addReservation: true,
+        isReservation: true,
       });
-      void unifiedUpsertReservation(backendCtx, reservation);
-      void unifiedUpsertCustomer(backendCtx, cust);
     },
-    [dbProvider, dbConfig, renderConfig, upsertCustomerLocally]
+    [dbProvider, dbConfig, renderConfig, hasCloudBackend, isOwnerAuthenticated, upsertCustomerLocally]
   );
 
   const updateReservationStatus = useCallback(
@@ -1164,6 +1345,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         lastSyncedAt,
         latestIncomingOrder,
         dismissIncomingOrder,
+        isOwnerAuthenticated,
+        ownerEmail,
+        loginOwnerSupabase,
+        loginOwnerRender,
+        logoutOwner,
         formatPrice,
         addMenuItem,
         updateMenuItem,

@@ -67,6 +67,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   if (payments.upiEnabled) {
     availableMethods.push({ id: 'upi', label: 'UPI / QR Pay', sub: 'GPay, PhonePe, Paytm', icon: Smartphone });
   }
+  if (payments.razorpayEnabled) {
+    availableMethods.push({ id: 'razorpay', label: 'Razorpay', sub: 'UPI, Cards, NetBanking', icon: CreditCard });
+  }
   if (payments.cardEnabled) {
     availableMethods.push({ id: 'card', label: 'Card', sub: 'Credit / Debit Card', icon: CreditCard });
   }
@@ -153,15 +156,18 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
     window.setTimeout(() => {
       const rand = Math.floor(1000 + Math.random() * 9000);
-      const isOnlinePaid =
-        paymentMethod === 'card' ||
-        paymentMethod === 'netbanking' ||
-        (paymentMethod === 'upi' && (upiRef.trim().length >= 4 || payments.gatewayMode === 'demo-instant'));
-
-      const paymentStatus: PaymentStatus = isOnlinePaid ? 'paid' : 'pending';
+      // Always generate the bill immediately with payment_status = 'pending'
+      // until confirmed by owner (Direct UPI / Cash) or Razorpay webhook.
+      // Only local offline demo-instant mode auto-simulates 'paid'.
+      const paymentStatus: PaymentStatus =
+        payments.gatewayMode === 'demo-instant' && paymentMethod !== 'cod' && paymentMethod !== 'table'
+          ? 'paid'
+          : 'pending';
       const transactionRef =
         paymentMethod === 'upi'
-          ? upiRef.trim() || `UPI${Date.now().toString().slice(-10)}`
+          ? upiRef.trim() || `UPI-PEND-${rand}`
+          : paymentMethod === 'razorpay'
+          ? `RZP-PEND-${rand}`
           : paymentMethod === 'card'
           ? `CARD${cardNumber.replace(/\s/g, '').slice(-4)}${rand}`
           : paymentMethod === 'netbanking'
@@ -441,6 +447,23 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 </div>
               )}
 
+              {paymentMethod === 'razorpay' && (
+                <div className="rounded-2xl p-4 bg-black/30 border border-[#D4AF5A]/30 space-y-2 text-xs text-white/85">
+                  <div className="font-semibold text-[#F0D58C] flex items-center gap-1.5">
+                    <CreditCard className="w-3.5 h-3.5" />
+                    <span>Razorpay Secure Checkout</span>
+                  </div>
+                  <p className="text-white/70">
+                    Your order bill will be generated immediately as <strong className="text-amber-300">Payment Pending</strong> and automatically marked <strong className="text-emerald-300">Paid</strong> once Razorpay confirms the payment via webhook.
+                  </p>
+                  {!payments.razorpayKeyId && (
+                    <p className="text-[11px] text-amber-200/80">
+                      Note: Owner has not entered a Razorpay Public Key ID yet — order will still be placed &amp; billed for manual confirmation.
+                    </p>
+                  )}
+                </div>
+              )}
+
               {paymentMethod === 'card' && (
                 <div className="rounded-2xl p-4 bg-black/30 border border-white/15 space-y-3">
                   <input
@@ -534,9 +557,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 }}
               >
                 {processing
-                  ? 'Processing Payment…'
+                  ? 'Generating Bill…'
                   : paymentMethod === 'cod' || paymentMethod === 'table'
                   ? theme.content.checkoutConfirmBtn
+                  : paymentMethod === 'razorpay'
+                  ? `Place Order & Bill · ${formatPrice(pricing.total)}`
+                  : payments.gatewayMode === 'manual-verify'
+                  ? `Generate Bill · ${formatPrice(pricing.total)}`
                   : `Pay ${formatPrice(pricing.total)} & Order`}
               </button>
             </div>
